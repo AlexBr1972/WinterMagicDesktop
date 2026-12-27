@@ -1,0 +1,30 @@
+Winter Magic Desktop
+Copyright © 2026 AlexBr1972
+
+Условия использования
+
+Вы можете бесплатно пользоваться Winter Magic Desktop и собирать
+программу из опубликованных исходников для собственного использования.
+Исходный код доступен для ознакомления. Автор сохраняет права на
+программу. Эти условия не дают разрешения изменять или распространять
+программу, исходный код или материалы проекта. Чтобы поделиться
+программой, отправьте ссылку на страницу проекта.
+
+Программа предоставляется «как есть», без гарантий в пределах,
+допускаемых законом. Условия сторонних компонентов приведены
+в THIRD-PARTY-NOTICES.txt. Настоящие условия не ограничивают права,
+предоставленные применимым законодательством или лицензиями этих
+компонентов.
+
+Terms of use
+
+You may use Winter Magic Desktop free of charge and build it from the
+published source for your own use. The source code is available for
+inspection. The author retains the rights to the software. These terms
+do not grant permission to modify or redistribute the application, its
+source code or project assets. To share the app, link to the project page.
+
+The software is provided as is, without warranties to the extent permitted
+by law. Third-party components are subject to their own terms, listed in
+THIRD-PARTY-NOTICES.txt. These terms do not limit rights granted by
+applicable law or by those third-party licenses.
