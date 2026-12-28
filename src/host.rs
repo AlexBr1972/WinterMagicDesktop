@@ -12,6 +12,7 @@ use crate::{
     graphics::{Graphics, Surface},
     win32,
 };
+use idle::diagnostics::Stage;
 use std::{num::NonZeroUsize, time::Instant};
 use windows::Win32::{
     Foundation::*,
@@ -71,12 +72,13 @@ fn parent_window(value: NonZeroUsize) -> Result<HWND> {
 pub fn run(command: Launch) -> Result<()> {
     // SAFETY: No windows have been created on this thread yet. The matching
     // restoration happens after all views, devices and the class have dropped.
-    unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED).ok()? };
+    unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED).ok() }
+        .inspect_err(Stage::Startup.report(command == Launch::IdleSaver))?;
     // SAFETY: Set only this thread's DPI context, leaving the parent unchanged.
     let previous =
         unsafe { SetThreadDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2) };
     let result = if previous.0.is_null() {
-        Err(Error::from_thread())
+        Err(Error::from_thread()).inspect_err(Stage::Startup.report(command == Launch::IdleSaver))
     } else {
         panel::dispatch(command)
     };
@@ -385,8 +387,9 @@ fn session(mode: Mode, prefs: Settings) -> Result<()> {
 }
 
 fn start_session(mode: Mode, prefs: Settings, automatic: bool) -> Result<()> {
-    let class = WindowClass::register(Some(window_proc))?;
-    let graphics = Graphics::new()?;
+    let class =
+        WindowClass::register(Some(window_proc)).inspect_err(Stage::Class.report(automatic))?;
+    let graphics = Graphics::new().inspect_err(Stage::Graphics.report(automatic))?;
     let mut views = Vec::new();
     if let Mode::Preview(parent) = mode {
         views.push(View::create(
@@ -397,14 +400,17 @@ fn start_session(mode: Mode, prefs: Settings, automatic: bool) -> Result<()> {
             client_size(parent)?,
         )?);
     } else {
-        let layout = win32::display_layout().map_err(|msg| Error::new(E_FAIL, msg))?;
+        let layout = win32::display_layout()
+            .map_err(|msg| Error::new(E_FAIL, msg))
+            .inspect_err(Stage::Displays.report(automatic))?;
         let frames = if tracks_windows(mode, prefs) {
             win32::frames()
         } else {
             Vec::new()
         };
         for rect in layout.monitors() {
-            let mut view = View::create(&class, &graphics, mode, rect.origin(), rect.size())?;
+            let mut view = View::create(&class, &graphics, mode, rect.origin(), rect.size())
+                .inspect_err(Stage::Surface.report(automatic))?;
             view.scene.prefs = prefs;
             if mode == Mode::Desktop {
                 view.scene
@@ -417,9 +423,15 @@ fn start_session(mode: Mode, prefs: Settings, automatic: bool) -> Result<()> {
     }
     for view in &mut views {
         view.scene.prefs = prefs;
-        view.render(mode, 0.)?;
+        view.render(mode, 0.)
+            .inspect_err(Stage::FirstFrame.report(automatic))?;
     }
     let first = views[0].window.0;
+    let previous = if automatic {
+        idle::focus::foreground()
+    } else {
+        HWND::default()
+    };
     // Graphics setup may take long enough for the user to return.
     if automatic && !idle::can_start(prefs) {
         return Ok(());
@@ -429,7 +441,7 @@ fn start_session(mode: Mode, prefs: Settings, automatic: bool) -> Result<()> {
     unsafe {
         let interval = if mode == Mode::Desktop { 50 } else { 33 };
         if SetTimer(Some(first), FRAME_TIMER, interval, None) == 0 {
-            return Err(Error::from_thread());
+            return Err(Error::from_thread()).inspect_err(Stage::FrameTimer.report(automatic));
         }
         if mode == Mode::Desktop {
             RegisterHotKey(
@@ -441,7 +453,7 @@ fn start_session(mode: Mode, prefs: Settings, automatic: bool) -> Result<()> {
             // Publish only the window that successfully acquired the shortcut.
             SetWindowTextW(first, OVERLAY_TITLE)?;
         } else if mode == Mode::Saver {
-            SetWindowTextW(first, SAVER_TITLE)?;
+            SetWindowTextW(first, SAVER_TITLE).inspect_err(Stage::WindowTitle.report(automatic))?;
         }
         for view in &views {
             if !view.paused {
@@ -449,10 +461,13 @@ fn start_session(mode: Mode, prefs: Settings, automatic: bool) -> Result<()> {
             }
         }
         if mode == Mode::Saver {
-            let _ = SetForegroundWindow(first);
-            let active = GetForegroundWindow();
-            if !views.iter().any(|view| view.window.0 == active) {
-                return Err(Error::new(E_FAIL, "Screen saver could not acquire focus"));
+            match idle::focus::activate(&views, prefs, automatic, previous) {
+                Ok(true) => (),
+                Ok(false) => return Ok(()), // user returned or desktop became busy
+                Err(stage) => {
+                    return Err(Error::new(E_FAIL, "Screen saver could not acquire focus"))
+                        .inspect_err(stage.report(automatic));
+                }
             }
         }
     }
@@ -473,7 +488,7 @@ fn start_session(mode: Mode, prefs: Settings, automatic: bool) -> Result<()> {
             let _ = UnregisterHotKey(Some(first), EXIT_HOTKEY);
         }
     }
-    result
+    result.inspect_err(Stage::Playback.report(automatic))
 }
 
 fn pump(mode: Mode, views: &mut [View], mut audio: Option<Player>) -> Result<()> {
@@ -554,7 +569,9 @@ fn pump(mode: Mode, views: &mut [View], mut audio: Option<Player>) -> Result<()>
                 }
             }
             WM_TIMER if msg.hwnd == views[0].window.0 && msg.wParam.0 == FRAME_TIMER => {
-                if mode == Mode::Saver && !idle::desktop_active() {
+                if mode == Mode::Saver
+                    && (!idle::desktop_active() || !idle::focus::owns_foreground(views))
+                {
                     return Ok(());
                 }
                 let elapsed = start.elapsed().as_secs_f32();

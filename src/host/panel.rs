@@ -57,7 +57,9 @@ pub(super) fn dispatch(command: Launch) -> Result<()> {
         };
         return session(mode, draft(&text, ru)?);
     }
-    let exe = env::current_exe()?;
+    let exe = env::current_exe()
+        .map_err(Error::from)
+        .inspect_err(Stage::Startup.report(command == Launch::IdleSaver))?;
     let path = exe.with_file_name("WinterMagicDesktop.ini");
     let prefs = match Settings::load(&path, ru) {
         Ok(prefs) => prefs,
@@ -213,11 +215,14 @@ impl Panel {
             WindowsSaver => {
                 !self.desktop
                     && self.system != idle::SystemSaver::Off
-                    && self.preview_status() != Status::Failed
+                    && !matches!(
+                        self.preview_status(),
+                        Status::Failed | Status::TimerFailed(_)
+                    )
             }
             Picker => self.desktop,
             Member(k) => self.desktop && self.expanded && CAST.contains(&k),
-            TryMode => self.stoppable() || self.preview_status() != Status::Running,
+            TryMode => self.stoppable() || !self.preview_status().running(),
             Row(k) => self.rows().contains(&k) && !(k == Dim && self.prefs.on(Privacy)),
             _ => true,
         }
@@ -807,6 +812,9 @@ fn show(
         }
         let mut msg = match previews.next_event()? {
             Event::Finished { desktop, status } => {
+                if let Status::TimerFailed(failure) = status {
+                    failure.log(exe);
+                }
                 if desktop {
                     if panel.desktop && panel.is_pressed(TryMode) {
                         panel.cancel_press();
@@ -883,12 +891,15 @@ fn show(
                         tray::announce(hwnd, &panel.updates.state.message(panel.saved.ru));
                     }
                 }
-                let busy = panel.previews[0] == Status::Running || panel.pressed.is_some();
+                let busy = panel.previews[0].running() || panel.pressed.is_some();
                 if timer.tick(live.original, system, busy) {
-                    panel.previews[0] = if previews.idle(exe).is_ok() {
-                        Status::Running
-                    } else {
-                        Status::Failed
+                    panel.previews[0] = match previews.idle(exe) {
+                        Ok(()) => Status::TimerRunning,
+                        Err(error) => {
+                            let failure = idle::diagnostics::Failure::os(Stage::Spawn, &error);
+                            failure.log(exe);
+                            Status::TimerFailed(failure)
+                        }
                     };
                     refresh |= !panel.desktop;
                 }

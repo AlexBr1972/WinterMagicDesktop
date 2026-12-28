@@ -1,5 +1,7 @@
 //! Portable idle timer. Only the time of the last input is queried. Windows
 //! owns its own screen saver, desktop lock, login and power management.
+pub(super) mod diagnostics;
+pub(super) mod focus;
 use super::*;
 use std::{io, path::PathBuf, process::Command};
 use windows::Win32::{
@@ -88,8 +90,12 @@ pub(super) fn system_saver() -> SystemSaver {
 }
 
 pub(super) fn saver_running() -> bool {
+    other_saver(None)
+}
+
+fn other_saver(ours: Option<HWND>) -> bool {
     // SAFETY: Static window identifiers; no data is read from the other process.
-    (unsafe { FindWindowW(CLASS, SAVER_TITLE).is_ok() })
+    (unsafe { FindWindowW(CLASS, SAVER_TITLE) }.is_ok_and(|hwnd| Some(hwnd) != ours))
         || query(SPI_GETSCREENSAVERRUNNING) != Some(false)
 }
 
@@ -128,15 +134,24 @@ fn idle_ms() -> Option<u32> {
 }
 
 fn unobstructed() -> bool {
-    if !matches!(
-        // SAFETY: Query-only Shell status. Suppress presentations and exclusive games.
-        unsafe { SHQueryUserNotificationState() },
-        Ok(QUNS_ACCEPTS_NOTIFICATIONS | QUNS_QUIET_TIME)
-    ) {
+    available(None)
+}
+
+fn available(ours: Option<HWND>) -> bool {
+    // After ShowWindow the Shell can report our own full-screen surface as
+    // busy. The initial check must run before showing it. For the immediate
+    // handoff, recheck the actual foreground window and all remaining guards.
+    if ours.is_none()
+        && !matches!(
+            // SAFETY: Query-only Shell status. Suppress presentations and exclusive games.
+            unsafe { SHQueryUserNotificationState() },
+            Ok(QUNS_ACCEPTS_NOTIFICATIONS | QUNS_QUIET_TIME)
+        )
+    {
         return false;
     }
     desktop_active()
-        && !saver_running()
+        && !other_saver(ours)
         && win32::display_layout().is_ok_and(|layout| {
             !layout
                 .monitors()

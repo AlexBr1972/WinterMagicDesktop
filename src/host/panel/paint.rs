@@ -21,7 +21,16 @@ impl Panel {
             ), MUTED));
         }
         let message = match self.preview_status() {
-            Status::Idle => return None,
+            Status::Idle | Status::TimerFailed(_) => return None,
+            Status::TimerRunning => {
+                return Some((
+                    self.tr(
+                        "Запуск заставки по таймеру. Для выхода нажмите Esc.",
+                        "Starting the screen saver on idle. Press Esc to exit.",
+                    ),
+                    MUTED,
+                ));
+            }
             Status::Running if self.desktop => {
                 return Some((
                     self.tr(
@@ -247,7 +256,13 @@ impl Panel {
                     "Press Esc or click × to exit. Press M to toggle sound.\nThe screen saver does not lock Windows. Press Win + L to lock.",
                 )
         };
-        let (hint, color) = self.preview_hint().unwrap_or((hint, MUTED));
+        let diagnostic;
+        let (hint, color) = if let Status::TimerFailed(failure) = self.preview_status() {
+            diagnostic = failure.message(self.prefs.ru);
+            (diagnostic.as_str(), WARNING)
+        } else {
+            self.preview_hint().unwrap_or((hint, MUTED))
+        };
         if self.enabled(WindowsSaver) {
             let message = if self.system == idle::SystemSaver::On {
                 self.tr(

@@ -1,6 +1,6 @@
 [package]
 name = "winter-magic-desktop"
-version = "1.1.0"
+version = "1.1.1"
 description = "Snowfall on your Windows desktop and an interactive winter screen saver."
 license-file = "LICENSE.txt"
 edition = "2024"

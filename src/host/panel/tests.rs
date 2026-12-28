@@ -65,6 +65,16 @@ pub(in crate::host) fn check_artwork(graphics: &Graphics, surface: &mut Surface)
                 (true, false, false, Status::HotkeyBusy),
                 (true, false, false, Status::Failed),
                 (false, false, true, Status::Failed),
+                (false, false, true, Status::TimerRunning),
+                (
+                    false,
+                    false,
+                    true,
+                    Status::TimerFailed(idle::diagnostics::Failure {
+                        stage: Stage::FocusChanged,
+                        code: E_FAIL.0 as u32,
+                    }),
+                ),
                 (true, false, false, Status::Running),
                 (false, false, true, Status::Running),
             ] {
@@ -515,6 +525,30 @@ fn previews_accept_only_a_complete_panel_draft() {
     }
     assert!(draft("", true).is_err());
     assert!(draft("Privacy=0\n", true).is_err());
+}
+
+#[test]
+fn timer_failure_does_not_change_the_draft_or_the_next_manual_preview() {
+    let mut panel = Panel::default();
+    panel.prefs.set(Music, 17);
+    let draft = panel.prefs;
+    panel.previews[0] = Status::TimerRunning;
+    assert!(!panel.enabled(TryMode));
+    let diagnostic = Status::TimerFailed(idle::diagnostics::Failure {
+        stage: Stage::FocusDenied,
+        code: E_FAIL.0 as u32,
+    });
+    assert!(panel.preview_finished(false, diagnostic));
+    assert_eq!(panel.preview_status(), diagnostic);
+    assert_eq!(panel.previews[1], Status::Idle);
+    assert!(panel.enabled(TryMode));
+    panel
+        .activate(TryMode, Path::new("."), |_, _| Ok(()))
+        .unwrap();
+    assert_eq!(panel.preview_status(), Status::Running);
+    assert!(panel.preview_finished(false, Status::finished(false, Some(1))));
+    assert_eq!(panel.preview_status(), Status::Failed);
+    assert_eq!(panel.prefs, draft);
 }
 
 #[test]
