@@ -1,12 +1,19 @@
-# Winter Magic Desktop
+<p align="center"><strong>English</strong> · <a href="README.md">Русский</a></p>
 
-[Русский](README.md) · **[Download WinterMagicDesktop.exe for Windows x64](https://github.com/AlexBr1972/WinterMagicDesktop/releases/latest/download/WinterMagicDesktop.exe)**
+<h1 align="center"><img src="docs/cover.jpg" width="760" alt="Winter Magic Desktop"></h1>
 
-Snow settles on the edges of your windows while you work. For a break, open the full-screen winter scene, drag the snowman around or click the star on the tree to set off fireworks.
+<p align="center"><strong>Snow on your windows and an interactive winter screen saver</strong></p>
+<p align="center"><a href="https://github.com/AlexBr1972/WinterMagicDesktop/releases/latest/download/WinterMagicDesktop.exe"><img src="docs/download-en.png" alt="Free download for Windows x64" width="270"></a></p>
+<p align="center">Windows x64 · One EXE · No installation</p>
+<p align="center"><a href="https://alexbr1972.github.io/WinterMagicDesktop/">Try the snow in your browser</a> · <a href="https://github.com/AlexBr1972/WinterMagicDesktop/releases/latest">Release notes</a></p>
+
+Snow settles on the edges of your windows while you work. Brush it away with the mouse or give the window a shake. For a break, open the screen saver and click the star on the tree to set off fireworks.
+
+![Animation from the app showing snow on a simulated window, a bird and winter characters](docs/desktop.webp)
 
 ## Get started
 
-Save `WinterMagicDesktop.exe` in a folder of your own, such as a folder in Documents. Double-click the file to open settings. No installation is needed.
+Save [WinterMagicDesktop.exe](https://github.com/AlexBr1972/WinterMagicDesktop/releases/latest/download/WinterMagicDesktop.exe) in a folder of your own, such as a folder in Documents. Double-click the file to open settings. No installation is needed.
 
 On first launch the app uses Russian if your Windows display language is Russian, and English otherwise. Use the button in the upper right to switch languages. The app remembers the language you save.
 
@@ -19,8 +26,6 @@ The file is unsigned, so Windows may display an unknown publisher warning.
 | Let it snow while you work | **Desktop → Start overlay** | **Stop overlay** or `Ctrl` + `Alt` + `Shift` + `W` |
 | See the full-screen winter scene | **Screen saver → Preview** | `Esc` |
 
-![A reindeer sleigh in the evening sky above a snowman, a decorated tree and presents](docs/preview.png)
-
 ## Snow on your desktop
 
 Turn on **Interactive effects** to brush snow away with the pointer or shake it off a window. Under **Tree and characters**, click **Choose** to pick your favorites. Desktop mode is silent.
@@ -28,6 +33,8 @@ Turn on **Interactive effects** to brush snow away with the pointer or shake it 
 Changes appear immediately. Click **Save** to keep them. Press `Esc` to restore the last saved settings across all tabs.
 
 ## Screen saver
+
+[See the full-size screen saver preview](docs/preview.png). Drag the snowman around or unwrap a gift under the tree.
 
 Your open windows remain visible behind the snow by default. Turn on **Hide the desktop** to cover them. The screen saver does not lock your computer. Press `Win` + `L` to lock Windows.
 
