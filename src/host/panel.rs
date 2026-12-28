@@ -167,6 +167,7 @@ struct Panel {
     updates: update::Updates,
     expanded: bool,
     system: idle::SystemSaver,
+    timer_paused: bool,
     overlay: Option<HWND>,
     saved: Settings,
     saved_once: bool,
@@ -902,6 +903,10 @@ fn show(
                         }
                     };
                     refresh |= !panel.desktop;
+                }
+                if panel.timer_paused != timer.paused() {
+                    panel.timer_paused = timer.paused();
+                    refresh |= !panel.desktop && !panel.about;
                 }
                 if !refresh {
                     continue;

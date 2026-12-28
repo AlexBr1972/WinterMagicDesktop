@@ -47,6 +47,8 @@ With **Mouse interaction** off, press any key, click or move the mouse to exit.
 1. On the **Screen saver** tab, turn on **Start when idle** and choose a delay from 1 to 120 minutes.
 2. Click **Save**. The timer works with the panel open or after you click **Minimize to tray**.
 
+The timer pauses while a full-screen app is active, Windows reports video playback, or an app asks Windows to keep the display on. When all three conditions clear, the full delay starts again. Music alone does not pause the timer. If a windowed player neither reports video playback nor requests that the display stay on, the screen saver may still start.
+
 If a Windows screen saver is enabled, the app's timer pauses. Click **Windows screen saver…** to check your settings. If you rely on the Windows screen saver to lock your PC, keep it enabled and use **Preview**.
 
 ## Startup and updates

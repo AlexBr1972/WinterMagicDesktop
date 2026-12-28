@@ -237,6 +237,11 @@ impl Panel {
                     "Клики проходят к окнам. Звук выключен.\nОстановить оформление: Ctrl + Alt + Shift + W.",
                     "Clicks pass through to your apps. Audio is off.\nStop the overlay with Ctrl + Alt + Shift + W.",
                 )
+        } else if self.prefs.on(IdleSaver) && self.saved.on(IdleSaver) && self.timer_paused {
+            self.tr(
+                "Таймер на паузе: другое приложение использует экран.\nКогда экран освободится, отсчёт начнётся заново.",
+                "Timer paused: another app is using the display.\nThe full delay starts again when the display is free.",
+            )
         } else if self.prefs.on(IdleSaver) {
             self.tr("После сохранения таймер работает через значок в трее.\nЗаставка не блокирует Windows. Блокировка: Win + L.",
                         "Once saved, the timer runs from the notification area.\nThe screen saver does not lock Windows. Press Win + L to lock.")

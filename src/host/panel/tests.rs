@@ -104,6 +104,10 @@ pub(in crate::host) fn check_artwork(graphics: &Graphics, surface: &mut Surface)
             panel.prefs.set(IdleMinutes, 120);
             panel.saved = panel.prefs;
             panel.saved_once = true;
+            panel.timer_paused = true;
+            panel.frame(surface, &fonts, zoom)?;
+            surface.present()?;
+            panel.timer_paused = false;
             for system in [
                 idle::SystemSaver::On,
                 idle::SystemSaver::Off,

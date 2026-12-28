@@ -433,7 +433,7 @@ fn start_session(mode: Mode, prefs: Settings, automatic: bool) -> Result<()> {
         HWND::default()
     };
     // Graphics setup may take long enough for the user to return.
-    if automatic && !idle::can_start(prefs) {
+    if automatic && !idle::can_show(prefs) {
         return Ok(());
     }
     // SAFETY: Timer and hotkey are bound to a live window and this UI thread.

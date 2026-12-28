@@ -1,7 +1,8 @@
-//! Portable idle timer. Only the time of the last input is queried. Windows
-//! owns its own screen saver, desktop lock, login and power management.
+//! Portable idle timer. Query input timing, display use and playback state only.
+//! Windows owns its own screen saver, desktop lock, login and power management.
 pub(super) mod diagnostics;
 pub(super) mod focus;
+mod media;
 use super::*;
 use std::{io, path::PathBuf, process::Command};
 use windows::Win32::{
@@ -138,6 +139,10 @@ fn unobstructed() -> bool {
 }
 
 fn available(ours: Option<HWND>) -> bool {
+    desktop_active() && !other_saver(ours) && !media::display_required() && screen_free(ours)
+}
+
+fn screen_free(ours: Option<HWND>) -> bool {
     // After ShowWindow the Shell can report our own full-screen surface as
     // busy. The initial check must run before showing it. For the immediate
     // handoff, recheck the actual foreground window and all remaining guards.
@@ -150,14 +155,12 @@ fn available(ours: Option<HWND>) -> bool {
     {
         return false;
     }
-    desktop_active()
-        && !other_saver(ours)
-        && win32::display_layout().is_ok_and(|layout| {
-            !layout
-                .monitors()
-                .iter()
-                .any(|r| win32::covered(r.origin(), r.size()))
-        })
+    win32::display_layout().is_ok_and(|layout| {
+        !layout
+            .monitors()
+            .iter()
+            .any(|r| win32::covered(r.origin(), r.size()))
+    })
 }
 
 fn delay(prefs: Settings) -> u32 {
@@ -171,28 +174,61 @@ pub(super) fn can_start(prefs: Settings) -> bool {
         && idle_ms().is_some_and(|ms| ms >= delay(prefs))
 }
 
+pub(super) fn can_show(prefs: Settings) -> bool {
+    // The media query can take a moment. Check input and the desktop last.
+    !media::video_now() && can_start(prefs)
+}
+
+#[derive(Default)]
+enum Countdown {
+    #[default]
+    Normal,
+    Paused,
+    Resumed(Instant),
+}
+
 #[derive(Default)]
 pub(super) struct Timer {
     attempted: bool,
+    countdown: Countdown,
+    media: media::Monitor,
 }
 
 impl Timer {
+    pub fn paused(&self) -> bool {
+        matches!(self.countdown, Countdown::Paused)
+    }
+
     pub fn tick(&mut self, prefs: Settings, system: SystemSaver, busy: bool) -> bool {
         if !prefs.on(IdleSaver) {
+            *self = Self::default();
+            return false;
+        }
+        let elapsed = idle_ms();
+        if elapsed.is_some_and(|ms| ms < delay(prefs)) {
+            self.attempted = false;
+        }
+        // Never mistake our own full-screen saver for a player, or rearm it
+        // repeatedly during the same period of inactivity.
+        if busy || system != SystemSaver::Off || !desktop_active() || saver_running() {
+            return false;
+        }
+        let video = self.media.playing();
+        let free = !media::display_required() && !video && screen_free(None);
+        self.due(prefs, elapsed, free, Instant::now())
+    }
+
+    fn due(&mut self, prefs: Settings, elapsed: Option<u32>, free: bool, now: Instant) -> bool {
+        // Observe playback even before the initial deadline. Otherwise a short
+        // video ending just before it could be followed immediately by a saver.
+        if !free {
+            self.countdown = Countdown::Paused;
             self.attempted = false;
             return false;
         }
-        self.due(prefs, system, busy, idle_ms(), unobstructed)
-    }
-
-    fn due(
-        &mut self,
-        prefs: Settings,
-        system: SystemSaver,
-        busy: bool,
-        elapsed: Option<u32>,
-        available: impl FnOnce() -> bool,
-    ) -> bool {
+        if self.paused() {
+            self.countdown = Countdown::Resumed(now);
+        }
         let Some(ms) = elapsed else {
             return false;
         };
@@ -200,7 +236,12 @@ impl Timer {
             self.attempted = false;
             return false;
         }
-        if self.attempted || busy || system != SystemSaver::Off || !available() {
+        if let Countdown::Resumed(start) = self.countdown
+            && now.duration_since(start) < std::time::Duration::from_millis(delay(prefs).into())
+        {
+            return false;
+        }
+        if self.attempted {
             return false;
         }
         // Don't reopen on every tick after a focus loss or a failed launch.
@@ -233,14 +274,15 @@ mod tests {
         let p = Settings::decode("IdleSaver=1\nIdleMinutes=1\n", true);
         let off = configured(Some(true), Some(false), Some(false));
         assert_eq!(off, SystemSaver::Off);
-        assert!(!timer.due(p, off, false, Some(59_999), || true));
+        let now = Instant::now();
+        assert!(!timer.due(p, Some(59_999), true, now));
         for (policy, user) in [(true, false), (false, true), (true, true)] {
             let on = configured(Some(true), Some(policy), Some(user));
             assert_eq!(on, SystemSaver::On);
-            assert!(!timer.due(p, on, false, Some(60_000), || true));
+            assert!(!timer.tick(p, on, false));
         }
-        assert!(timer.due(p, off, false, Some(60_000), || true));
-        assert!(!timer.due(p, off, false, Some(61_000), || true));
+        assert!(timer.due(p, Some(60_000), true, now));
+        assert!(!timer.due(p, Some(61_000), true, now));
         assert_eq!(
             configured(Some(true), None, Some(false)),
             SystemSaver::Unknown
@@ -262,12 +304,11 @@ mod tests {
         assert!(!timer.tick(p, SystemSaver::Off, false));
         p.set(IdleSaver, 1);
         for system in [SystemSaver::On, SystemSaver::Unknown] {
-            assert!(!timer.due(p, system, false, Some(500_000), || true));
+            assert!(!timer.tick(p, system, false));
         }
-        assert!(!timer.due(p, SystemSaver::Off, false, None, || true));
-        assert!(!timer.due(p, SystemSaver::Off, true, Some(500_000), || true));
-        assert!(!timer.due(p, SystemSaver::Off, false, Some(500_000), || false));
-        assert!(timer.due(p, SystemSaver::Off, false, Some(500_000), || true));
+        assert!(!timer.tick(p, SystemSaver::Off, true));
+        assert!(!timer.due(p, None, true, Instant::now()));
+        assert!(timer.due(p, Some(500_000), true, Instant::now()));
     }
     #[test]
     fn only_one_attempt_per_idle_period() {
@@ -281,11 +322,53 @@ mod tests {
             (10, false),
             (310_000, true),
         ] {
-            assert_eq!(
-                timer.due(p, SystemSaver::Off, false, Some(ms), || true),
-                expected
-            );
+            assert_eq!(timer.due(p, Some(ms), true, Instant::now()), expected);
         }
+    }
+    #[test]
+    fn wait_a_full_interval_after_the_last_blocker_clears() {
+        use std::time::Duration;
+        let mut timer = Timer::default();
+        let prefs = Settings::decode("IdleSaver=1\nIdleMinutes=5\n", true);
+        let start = Instant::now();
+        for (ms, free, expected) in [
+            (100_000, false, false), // short video, before the original deadline
+            (290_000, true, false),
+            (300_000, true, false),
+            (589_999, true, false),
+            (590_000, false, false), // resumed playback or another player
+            (900_000, false, false),
+            (901_000, true, false),
+            (1_200_999, true, false),
+            (1_201_000, true, true),
+            (1_202_000, true, false),
+        ] {
+            assert_eq!(
+                timer.due(
+                    prefs,
+                    Some(ms),
+                    free,
+                    start + Duration::from_millis(ms.into())
+                ),
+                expected,
+                "at {ms}"
+            );
+            assert_eq!(timer.paused(), !free);
+        }
+    }
+
+    #[test]
+    fn user_input_after_playback_restarts_the_delay() {
+        use std::time::Duration;
+        let mut timer = Timer::default();
+        let p = Settings::decode("IdleSaver=1\nIdleMinutes=1\n", true);
+        let now = Instant::now();
+        assert!(!timer.due(p, Some(120_000), false, now));
+        assert!(!timer.due(p, Some(121_000), true, now + Duration::from_secs(1)));
+        assert!(!timer.due(p, Some(5_000), true, now + Duration::from_secs(61)));
+        assert!(timer.due(p, Some(60_000), true, now + Duration::from_secs(116)));
+        assert!(!timer.tick(Settings::default(), SystemSaver::Off, false));
+        assert!(timer.due(p, Some(60_000), true, now));
     }
     #[test]
     #[ignore = "requires an interactive Windows desktop"]
