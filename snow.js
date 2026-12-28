@@ -1,20 +1,11 @@
 const byId = id => document.getElementById(id);
-const language = byId('language');
 const motion = byId('motion');
 const brush = byId('brush');
-const guide = byId('guide');
-const strings = Array.from(document.querySelectorAll('[data-en]'), element => ({
-  element, ru: element.textContent, en: element.dataset.en,
-}));
-const photo = document.querySelector('.saver img');
-const russianAlt = photo.alt;
+const english = document.documentElement.lang === 'en';
+// On disk, directory links do not resolve to index.html automatically.
+if (location.protocol === 'file:') byId('language').href += 'index.html';
 const preference = matchMedia('(prefers-reduced-motion: reduce)');
 let paused = preference.matches;
-let english = !navigator.language.toLowerCase().startsWith('ru');
-try {
-  const saved = localStorage.getItem('winter-language');
-  if (saved) english = saved === 'en';
-} catch { /* Storage may be unavailable in a local preview. */ }
 
 function labelMotion() {
   const label = english ? (paused ? 'Resume snowfall' : 'Pause snowfall')
@@ -24,25 +15,8 @@ function labelMotion() {
   document.body.classList.toggle('paused', paused);
 }
 
-function translate() {
-  const lang = english ? 'en' : 'ru';
-  document.documentElement.lang = lang;
-  document.title = 'Winter Magic Desktop — ' + (english ? 'Snow on Windows' : 'Снег на окнах Windows');
-  for (const entry of strings) entry.element.textContent = entry[lang];
-  photo.alt = english ? photo.dataset.alt : russianAlt;
-  guide.href = 'https://github.com/AlexBr1972/WinterMagicDesktop' + (english ? '/blob/main/README.en.md' : '#readme');
-  language.lang = english ? 'ru' : 'en';
-  language.textContent = language.lang.toUpperCase();
-  language.setAttribute('aria-label', english ? 'Переключить на русский' : 'Switch to English');
-  labelMotion();
-}
-language.hidden = motion.hidden = false;
-translate();
-language.onclick = () => {
-  english = !english;
-  translate();
-  try { localStorage.setItem('winter-language', document.documentElement.lang); } catch {}
-};
+motion.hidden = false;
+labelMotion();
 
 // The note is a web demo. Only this page's own canvas responds to the pointer.
 const ridge = byId('ridge');

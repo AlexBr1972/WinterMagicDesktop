@@ -39,8 +39,8 @@ nav { gap: clamp(15px,2.35vw,36px); font-size: 16px; font-weight: 600 }
 nav a { color: inherit; text-decoration: none }
 nav a:hover, #brush:hover { color: var(--gold) }
 nav a svg { width: .83em; height: .83em; margin-left: 3px }
-nav button { display: grid; place-items: center; min-width: 40px; height: 40px; border: 1px solid #90b4cd; border-radius: 50% }
-nav button:hover { background: #295377 }
+nav button, #language { display: grid; place-items: center; min-width: 40px; height: 40px; border: 1px solid #90b4cd; border-radius: 50% }
+nav button:hover, #language:hover { background: #295377 }
 #motion { margin-left: -10px }
 #motion .play, .paused .pause { display: none }
 .paused #motion .play { display: block }
@@ -78,6 +78,11 @@ h2 { font-size: clamp(36px,3.7vw,56px); line-height: 1.04 }
 h2 + p, p + p, .start p + a { margin-top: 1em }
 .start { border-block: 1px solid #b7cde1; grid-template-columns: 35% 1fr; align-items: start; overflow-wrap: anywhere }
 .start p + a { display: inline-block }
+.faq { border-top: 0 }
+details + details { border-top: 1px solid #b7cde1 }
+summary { cursor: pointer; padding: .85em 0; font-weight: 600 }
+summary:hover, summary::marker { color: #145385 }
+details p { padding-bottom: 1.2em }
 footer { gap: 1em; justify-content: space-between; padding-block: 2em; font-size: 15px; flex-wrap: wrap }
 @media(max-width:1000px){
   .wrap { width: 89% }
