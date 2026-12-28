@@ -5,7 +5,7 @@
 <p align="center"><strong>Snow on your windows and an interactive winter screen saver</strong></p>
 <p align="center"><a href="https://github.com/AlexBr1972/WinterMagicDesktop/releases/latest/download/WinterMagicDesktop.exe"><img src="docs/download-en.png" alt="Free download for Windows x64" width="270"></a></p>
 <p align="center">Windows x64 · One EXE · No installation</p>
-<p align="center"><a href="https://alexbr1972.github.io/WinterMagicDesktop/">Try the snow in your browser</a> · <a href="https://github.com/AlexBr1972/WinterMagicDesktop/releases/latest">Release notes</a></p>
+<p align="center"><a href="https://alexbr1972.github.io/WinterMagicDesktop/en/">Try the snow in your browser</a> · <a href="https://github.com/AlexBr1972/WinterMagicDesktop/releases/latest">Release notes</a></p>
 
 Snow settles on the edges of your windows while you work. Brush it away with the mouse or give the window a shake. For a break, open the screen saver and click the star on the tree to set off fireworks.
 
