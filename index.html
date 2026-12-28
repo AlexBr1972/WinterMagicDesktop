@@ -1,0 +1,96 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Winter Magic Desktop — снег на окнах Windows</title>
+  <meta name="description" content="Бесплатный снег на окнах Windows и интерактивная зимняя заставка. Один EXE без установки для Windows x64.">
+  <meta property="og:title" content="Winter Magic Desktop">
+  <meta property="og:description" content="Снег на окнах Windows и интерактивная зимняя заставка · Snow on your windows and an interactive winter screen saver.">
+  <meta property="og:image" content="https://alexbr1972.github.io/WinterMagicDesktop/cover.jpg">
+  <meta property="og:type" content="website">
+  <link rel="icon" href="icon.ico">
+  <link rel="stylesheet" href="style.css">
+  <script defer src="snow.js"></script>
+</head>
+<body>
+  <main>
+    <section class="sky" aria-labelledby="title">
+      <div class="lights"></div>
+      <canvas id="flakes" aria-hidden="true"></canvas>
+      <header class="wrap">
+        <div class="brand">
+          <svg viewBox="0 0 32 32" aria-hidden="true"><path id="branch" d="M16 1v30M12 5l4 4 4-4M12 27l4-4 4 4"/><use href="#branch" transform="rotate(60 16 16)"/><use href="#branch" transform="rotate(120 16 16)"/></svg>
+          Winter Magic Desktop
+        </div>
+        <nav>
+          <a href="#start" data-en="Get started">Как запустить</a>
+          <a href="https://github.com/AlexBr1972/WinterMagicDesktop">GitHub <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 13 13 3M4 3h9v9"/></svg></a>
+          <button hidden id="language" lang="en" aria-label="Switch to English">EN</button>
+          <button hidden id="motion" aria-label="Приостановить снегопад">
+            <svg viewBox="0 0 20 20" aria-hidden="true"><path class="pause" d="M7 5v10M13 5v10"/><path class="play" d="M6 4v12l10-6z"/></svg>
+          </button>
+        </nav>
+      </header>
+      <div class="wrap hero">
+        <div class="offer">
+          <h1 id="title"><span data-en="Let it snow">Снег на окнах</span><br><span data-en="on Windows">Windows</span></h1>
+          <p data-en="Snow settles on your open windows while you work. Brush it away with the mouse or give the window a shake.">Пока вы работаете, на окнах растут сугробы. Смахните снег мышкой или встряхните окно.</p>
+          <a class="download" href="https://github.com/AlexBr1972/WinterMagicDesktop/releases/latest/download/WinterMagicDesktop.exe">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5M4 15v5h16v-5"/></svg>
+            <span data-en="Free download">Скачать бесплатно</span>
+          </a>
+          <small data-en="Windows x64 · One EXE · No installation">Windows x64 · Один EXE · Без установки</small>
+        </div>
+        <div class="demo">
+          <div class="note" aria-hidden="true">
+            <div class="bar">
+              <svg viewBox="0 0 24 24"><path d="M5 4h14v17H5zM9 2v4m6-4v4M9 11h6m-6 4h4"/></svg>
+              <span data-en="Winter plans.txt">Планы на зиму.txt</span>
+              <svg viewBox="0 0 96 20"><path d="M2 10h10M42 5h10v10H42zM82 5l10 10m0-10L82 15"/></svg>
+            </div>
+            <ul>
+              <li data-en="Pick up some tangerines">Купить мандарины</li>
+              <li data-en="Decorate the tree">Нарядить ёлку</li>
+              <li data-en="Make it snow!">Включить снег!</li>
+            </ul>
+            <img class="bird" src="img/bird.webp" alt="">
+          </div>
+          <div class="drift"><img id="snow" src="img/snow.webp" alt=""><canvas id="ridge" width="1024" height="64" aria-hidden="true"></canvas></div>
+          <button hidden id="brush">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m3 2 6 18 3-7 7-3zM12 13l7 8"/></svg>
+            <span data-en="Brush the snow off the window">Смахните снег с окна</span>
+          </button>
+        </div>
+      </div>
+      <div class="land" aria-hidden="true">
+        <img src="img/fox.webp" class="fox" alt=""><img src="img/snowman.webp" class="snowman" alt="">
+        <img src="img/hare.webp" class="hare" alt=""><img src="img/tree.webp" class="tree" alt="">
+      </div>
+    </section>
+    <section class="wrap saver" aria-labelledby="break">
+      <img src="img/saver.webp" width="1440" height="810" alt="Заставка с ёлкой, снеговиком и пролетающими санями" data-alt="The screen saver with a tree, a snowman and a flying sleigh">
+      <div>
+        <h2 id="break" data-en="Time for a snowball fight?">Пора поиграть в снежки?</h2>
+        <p data-en="Open the interactive screen saver for a break. Move the snowman, unwrap a gift or click the star on the tree to set off fireworks.">На время перерыва включите интерактивную заставку. Перетащите снеговика, откройте подарок или нажмите на звезду на ёлке, чтобы запустить фейерверк.</p>
+        <p data-en="Set an idle timer or start the scene yourself. Press Esc to return to work.">Запустите заставку сами или настройте таймер бездействия. Чтобы вернуться к работе, нажмите Esc.</p>
+      </div>
+    </section>
+    <section id="start" class="wrap start" aria-labelledby="how">
+      <h2 id="how" data-en="Get started">Как запустить</h2>
+      <div>
+        <p><a href="https://github.com/AlexBr1972/WinterMagicDesktop/releases/latest/download/WinterMagicDesktop.exe" data-en="Download WinterMagicDesktop.exe">Скачайте WinterMagicDesktop.exe</a> <span data-en="to a folder of its own and double-click it. The file is unsigned, so Windows may warn you about an unknown publisher.">в отдельную папку и откройте двойным щелчком. У файла нет цифровой подписи, поэтому Windows может предупредить о неизвестном издателе.</span></p>
+        <p><strong data-en="Desktop → Start overlay.">Рабочий стол → Включить.</strong> <span data-en="Snow falls silently. Turn on Interactive effects to brush it away. Click Save to remember your settings.">Снег пойдёт без звука. Чтобы его смахивать, включите «Интерактивность». Нажмите «Сохранить», чтобы запомнить настройки.</span></p>
+        <p><strong data-en="Screen saver → Preview.">Заставка → Предпросмотр.</strong> <span data-en="Your windows stay visible by default. Select Hide the desktop for an opaque background. To lock Windows, press Win + L.">По умолчанию за заставкой видны открытые окна. Их можно скрыть настройкой «Скрыть рабочий стол». Для блокировки компьютера нажмите Win + L.</span></p>
+        <p><strong data-en="To quit,">Чтобы выйти,</strong> <span data-en="right-click the snowflake in the system tray and choose Exit.">щёлкните правой кнопкой по снежинке в трее и выберите «Выход».</span></p>
+        <a id="guide" href="https://github.com/AlexBr1972/WinterMagicDesktop#readme" data-en="Full guide on GitHub">Полная инструкция на GitHub</a>
+      </div>
+    </section>
+  </main>
+  <footer class="wrap">
+    <span>© AlexBr1972</span>
+    <span data-en="Tested on Windows 11 x64">Проверено на Windows 11 x64</span>
+    <a href="https://github.com/AlexBr1972/WinterMagicDesktop/blob/main/LICENSE.txt" data-en="Terms of use">Условия использования</a>
+  </footer>
+</body>
+</html>

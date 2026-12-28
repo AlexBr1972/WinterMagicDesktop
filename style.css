@@ -1,0 +1,116 @@
+@font-face{font-family:Alegreya;src:url(fonts/alegreya-latin.woff2);font-weight:700;font-display:swap}
+@font-face{font-family:Alegreya;src:url(fonts/alegreya-cyrillic.woff2);font-weight:700;font-display:swap;unicode-range:U+0400-045F,U+0490-0491}
+@font-face{font-family:Caveat;src:url(fonts/caveat-latin.woff2);font-weight:600;font-display:swap}
+@font-face{font-family:Caveat;src:url(fonts/caveat-cyrillic.woff2);font-weight:600;font-display:swap;unicode-range:U+0400-045F,U+0490-0491}
+
+:root {
+  --ink: #0c2b4a;
+  --ice: #f2f8ff;
+  --gold: #ffcf6a;
+  font: 112.5%/1.55 'Segoe UI', sans-serif;
+  background: var(--ice);
+  color: var(--ink);
+  scrollbar-color: #6287ab var(--ice);
+}
+* { box-sizing: border-box }
+body, h1, h2, p { margin: 0 }
+::selection { color: var(--ink); background: var(--gold) }
+a { color: #145385; text-underline-offset: .22em }
+a:hover { text-decoration-thickness: 2px }
+button { background: none; color: inherit; cursor: pointer; font: inherit; padding: 0; border: 0 }
+[hidden] { display: none !important }
+:focus-visible { outline: 3px solid #0073c4; outline-offset: 5px }
+.sky :focus-visible { outline-color: white }
+svg { width: 1.2em; height: 1.2em; fill: none; stroke: currentColor; stroke-linecap: round; stroke-linejoin: round; stroke-width: 2 }
+.wrap { width: min(85%, 1180px); margin: auto; position: relative }
+.sky {
+  position: relative;
+  isolation: isolate;
+  background: radial-gradient(ellipse at 68% 105%,#30678e 0%,#194d76 38%,transparent 75%), linear-gradient(#061a31,#103559 70%,#295f88);
+  color: var(--ice);
+}
+.lights { position: absolute; inset: 0 0 auto; height: clamp(60px,6.51vw,120px); background: url(img/lights.webp) center top / auto 100% repeat-x; mask-image: linear-gradient(black 65%,transparent); z-index: -1 }
+#flakes { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; z-index: -1 }
+header, nav, .brand, footer, .bar { display: flex; align-items: center }
+header { justify-content: space-between; padding-top: clamp(65px,6vw,110px); gap: 1em }
+.brand { font: 700 clamp(21px,1.9vw,30px)/1.05 Alegreya, Georgia, serif; gap: .4em }
+.brand svg { width: 1.3em; height: 1.3em; flex-shrink: 0; color: #beeaff }
+nav { gap: clamp(15px,2.35vw,36px); font-size: 16px; font-weight: 600 }
+nav a { color: inherit; text-decoration: none }
+nav a:hover, #brush:hover { color: var(--gold) }
+nav a svg { width: .83em; height: .83em; margin-left: 3px }
+nav button { display: grid; place-items: center; min-width: 40px; height: 40px; border: 1px solid #90b4cd; border-radius: 50% }
+nav button:hover { background: #295377 }
+#motion { margin-left: -10px }
+#motion .play, .paused .pause { display: none }
+.paused #motion .play { display: block }
+.hero { display: grid; grid-template-columns: 52% 42%; justify-content: space-between; align-items: center; padding: clamp(60px,9vh,108px) 0 clamp(178px,15vw,270px); min-height: min(85svh,910px) }
+h1, h2 { font: 700 clamp(52px,6.3vw,92px)/.99 Alegreya, Georgia, serif; letter-spacing: -.025em; text-wrap: balance }
+h1 span:last-child { color: var(--gold) }
+.offer p { font-size: clamp(18px,1.55vw,22px); margin: 1.15em 0 1.4em; max-width: 23em; line-height: 1.46; text-wrap: pretty }
+.download { display: inline-flex; align-items: center; gap: .57em; line-height: 1.3; padding: .9em 1.35em; background: var(--gold); color: #092340; text-decoration: none; font-weight: 700; font-size: clamp(18px,1.45vw,22px); border-radius: 12px; box-shadow: 0 7px 18px #001b3640 }
+.download:hover { background: #ffe09e }
+.download:active { background: #ffc04c }
+small { display: block; color: #d3e9ff; font-size: 15px; margin-top: .9em }
+.demo { position: relative; container-type: inline-size; margin-top: 58px; text-align: center; user-select: none }
+.note { background: #fffef9; color: #174571; border-radius: 12px; box-shadow: 0 18px 40px #04152755; text-align: left }
+.bar { background: #e5effa; border-radius: 12px 12px 0 0; min-height: 10cqw; padding: 9px 4%; gap: .5em; font: 500 clamp(12px,3.25cqw,17px) 'Segoe UI', sans-serif; color: var(--ink) }
+.bar svg:first-child { color: #2173ab }
+.bar svg:last-child { width: 20cqw; margin-left: auto; stroke-width: 1.5 }
+.note ul { list-style: none; margin: 0; padding: 5cqw 9cqw 7cqw; font: 600 7.5cqw/1.55 Caveat, cursive }
+.note li { border-bottom: 1px solid #d5e2ec; position: relative; padding-left: 10cqw }
+.note li::before { content: ''; position: absolute; left: 1cqw; bottom: 4cqw; width: 5cqw; height: 2cqw; border: solid #c3382c; border-width: 0 0 .65cqw .65cqw; transform: rotate(-55deg) }
+.bird { position: absolute; width: 17%; bottom: calc(100% + 4cqw); right: 18%; transform: scaleX(-1); pointer-events: none }
+.drift { position: absolute; bottom: calc(100% - 2cqw); left: -1%; width: 102%; height: 11cqw; cursor: crosshair; touch-action: pan-y }
+.drift img, .drift canvas { width: 100%; height: 100%; position: absolute; inset: 0; pointer-events: none }
+#brush { display: inline-flex; align-items: center; gap: .5em; margin-top: .75em; font-weight: 500; padding: .45em; font-size: 16px }
+.land { position: absolute; width: 100%; height: clamp(94px,8vw,190px); bottom: 0; pointer-events: none; background: url(img/ground.webp) top center/100% 145% no-repeat }
+.land img { position: absolute; bottom: 51%; filter: drop-shadow(3px 6px 3px #254b7e44) }
+.fox { left: 7%; height: 87% }
+.snowman { left: 18%; height: 120% }
+.hare { right: 24%; height: 65% }
+.tree { right: 5%; height: 174% }
+.land::after { content: ''; position: absolute; inset: 60% 0 0; background: linear-gradient(transparent,var(--ice)) }
+.saver,.start { display: grid; align-items: center; gap: 7%; padding-block: clamp(68px,7vw,110px) }
+.saver { grid-template-columns: 52% 1fr }
+.saver img { width: 100%; height: auto; border-radius: 14px; box-shadow: 0 12px 28px #0a396526 }
+h2 { font-size: clamp(36px,3.7vw,56px); line-height: 1.04 }
+h2 + p, p + p, .start p + a { margin-top: 1em }
+.start { border-block: 1px solid #b7cde1; grid-template-columns: 35% 1fr; align-items: start; overflow-wrap: anywhere }
+.start p + a { display: inline-block }
+footer { gap: 1em; justify-content: space-between; padding-block: 2em; font-size: 15px; flex-wrap: wrap }
+@media(max-width:1000px){
+  .wrap { width: 89% }
+  .hero { grid-template-columns: 51% 44%; min-height: min(78svh,730px) }
+  .tree { height: 135% }
+  .saver { grid-template-columns: 45% 1fr; gap: 5% }
+}
+@media(max-width:760px){
+  .wrap { width: min(89%,510px) }
+  header { padding-top: 60px }
+  .brand { font-size: 20px }
+  nav { gap: 9px; font-size: 14px }
+  nav a { display: none }
+  #motion { margin: 0 }
+  .hero, .saver, .start { grid-template-columns: 100%; min-height: 0 }
+  .hero { padding: 40px 0 163px; text-align: center }
+  h1 { font-size: clamp(41px,12vw,64px) }
+  .offer p { margin: 1em auto 1.1em; font-size: 17px; max-width: 21em }
+  small { font-size: 14px }
+  .demo { width: 95%; margin: 23% auto 0 }
+  #brush { font-size: 15px }
+  .land { background-size: auto 140%; height: 80px }
+  .land img { bottom: 43% }
+  .fox { left: 4%; height: 80% }
+  .snowman { left: 22%; height: 103% }
+  .hare { right: 34%; height: 59% }
+  .tree { right: 3%; height: 136% }
+  .saver,.start { gap: 27px; padding-block: 46px; font-size: 17px }
+  footer { align-items: start; flex-direction: column; gap: .5em }
+}
+@media(max-width:380px){
+  .brand { max-width: 150px; font-size: 18px }
+  .brand svg { width: 1.7em; height: 1.7em }
+  small { font-size: 13px }
+  .bar svg:last-child { width: 16cqw }
+}
