@@ -21,6 +21,7 @@ const HELP: &str = "Winter Magic Desktop
   /c[:HWND]         Open settings (default)
   /s                Screen saver (Esc to exit, M to toggle sound)
   /p HWND           Embedded preview
+  --startup         Start in the tray at sign-in
   --desktop         Desktop overlay (Ctrl+Alt+Shift+W to exit)";
 
 fn main() -> ExitCode {

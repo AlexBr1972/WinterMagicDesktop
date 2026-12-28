@@ -119,6 +119,46 @@ pub(in crate::host) fn check_artwork(graphics: &Graphics, surface: &mut Surface)
             panel.expanded = false;
             panel.frame(surface, &fonts, zoom)?;
             surface.present()?;
+            panel.select(About);
+            for state in [
+                update::State::Idle,
+                update::State::Checking,
+                update::State::Current,
+                update::State::Failed,
+                update::State::Available("v10.20.30".into()),
+                update::State::Unverified("v10.20.30".into()),
+                update::State::Ready("v10.20.30".into()),
+            ] {
+                panel.registration = match state {
+                    update::State::Failed => Registration::Unavailable,
+                    update::State::Current | update::State::Ready(_) => {
+                        Registration::Other(r"C:\Old\WinterMagicDesktop.exe".into())
+                    }
+                    _ => Registration::Off,
+                };
+                panel.hover = match state {
+                    update::State::Checking => Some(Startup),
+                    update::State::Available(_) => Some(Row(CloseToTray)),
+                    _ => None,
+                };
+                let auto = matches!(
+                    state,
+                    update::State::Ready(_) | update::State::Unverified(_)
+                );
+                panel.prefs.set(CheckUpdates, i32::from(auto));
+                panel.prefs.set(CloseToTray, i32::from(auto));
+                panel.prefs.set(InstallUpdates, i32::from(auto));
+                panel.startup = auto;
+                panel.updates.state = state;
+                panel.frame(surface, &fonts, zoom)?;
+                surface.present()?;
+            }
+            panel.prefs.set(CheckUpdates, 0);
+            panel.prefs.set(InstallUpdates, 0);
+            panel.prefs.set(CloseToTray, 0);
+            panel.startup = false;
+            panel.registration = Registration::Off;
+            panel.select(Saver);
         }
     }
     // The focused row should have an even tint on both sides of the label.
@@ -134,45 +174,130 @@ pub(in crate::host) fn check_artwork(graphics: &Graphics, surface: &mut Surface)
     assert_ne!(pixels[0], pixels[1], "Focus highlight is missing");
     assert_eq!(pixels[1], pixels[2], "Unexpected stripe on the left edge");
     surface.present()?;
+
+    let mut panel = Panel::default();
+    for tab in [Saver, Desktop, About] {
+        panel.select(tab);
+        for dirty in [true, false] {
+            panel.prefs.ru = !dirty;
+            panel.frame(surface, &fonts, 1.)?;
+            let [blue, green, red, _] =
+                crate::graphics::sample_pixels(graphics, surface, &[(637, 496)])?[0];
+            assert_eq!(red > green && red > blue, dirty);
+            surface.present()?;
+        }
+    }
     Ok(())
 }
 
 #[test]
-fn dismiss_label_describes_what_remains_in_the_tray() {
+fn minimize_always_preserves_the_draft_and_escape_undoes_it() {
     let mut panel = Panel::default();
-    assert_eq!(panel.dismiss_label(), "Закрыть");
-    panel.prefs.set(IdleSaver, 1);
-    assert_eq!(panel.dismiss_label(), "Отмена");
-    assert!(!panel.hide_on_close());
-    panel.saved = panel.prefs;
-    assert!(panel.hide_on_close());
-    assert_eq!(panel.dismiss_label(), "Свернуть в трей");
-    panel.prefs.set(IdleSaver, 0);
-    assert_eq!(panel.dismiss_label(), "Отмена");
-    assert!(panel.hide_on_close());
-    panel.prefs = panel.saved;
-    panel.owned = true;
-    assert_eq!(panel.dismiss_label(), "Закрыть");
-    panel.prefs.set(IdleSaver, 0);
-    panel.saved = panel.prefs;
-    panel.owned = false;
-    panel.overlay = Some(HWND::default());
-    for desktop in [true, false] {
-        panel.desktop = desktop;
-        assert_eq!(panel.dismiss_label(), "Свернуть в трей");
+    let path = Path::new(".");
+    for tab in [Saver, Desktop, About] {
+        panel.select(tab);
+        assert_eq!(panel.hit(550., 507.), Some(Minimize));
+        assert!(panel.activate(Minimize, path, no_launch).unwrap());
+        panel.prefs.set(IdleSaver, 1);
+        panel.prefs.set(Snow, 42);
+        assert!(panel.activate(Minimize, path, no_launch).unwrap());
+        assert_eq!(panel.prefs.get(Snow), 42);
+        assert!(!panel.saved.on(IdleSaver));
+        assert_eq!(panel.key(VK_ESCAPE, false, false), None);
+        assert_eq!(panel.prefs, panel.saved);
     }
-    panel.prefs.ru = false;
-    assert_eq!(panel.dismiss_label(), "Cancel");
+}
+
+#[test]
+fn close_uses_the_saved_choice_but_tray_exit_always_quits() {
+    let mut panel = Panel::default();
+    let path = Path::new(".");
+    panel.select(About);
+    panel.registration = Registration::Unavailable;
+    assert!(!panel.enabled(Startup));
+    assert_eq!(panel.hit(707., 284.), Some(Row(CloseToTray)));
+    panel.activate(Row(CloseToTray), path, no_launch).unwrap();
+    assert!(panel.changed());
+    assert!(!panel.minimize_on_close(placement::DISMISS));
     panel.saved = panel.prefs;
-    assert_eq!(panel.dismiss_label(), "Minimize to tray");
-    panel.overlay = None;
-    assert_eq!(panel.dismiss_label(), "Close");
+    panel.activate(Row(CloseToTray), path, no_launch).unwrap();
+    let draft = panel.prefs;
+    for tab in [About, Saver, Desktop] {
+        panel.select(tab);
+        assert!(panel.minimize_on_close(placement::DISMISS));
+        assert!(!panel.minimize_on_close(tray::EXIT_PANEL));
+        assert!(panel.activate(Minimize, path, no_launch).unwrap());
+        assert_eq!(panel.prefs, draft);
+    }
+    panel.select(About);
+    panel.discard();
+    assert!(panel.prefs.on(CloseToTray));
+    panel.activate(Reset, path, no_launch).unwrap();
+    assert!(!panel.prefs.on(CloseToTray));
+}
+
+#[test]
+fn another_copy_can_be_replaced_only_after_confirmation() {
+    let old = Path::new(r"C:\Старая папка\WinterMagicDesktop.exe");
+    let mut panel = Panel {
+        registration: Registration::Other(old.into()),
+        about: true,
+        ..Default::default()
+    };
+    assert_eq!(panel.hit(704., 214.), Some(Startup));
+    assert!(!panel.enabled(Row(StartSnow)));
+    panel
+        .toggle_startup(|path, ru| {
+            assert_eq!(path, old);
+            assert!(ru);
+            Ok(false)
+        })
+        .unwrap();
+    assert!(!panel.changed() && !panel.startup);
+    panel.toggle_startup(|_, _| Ok(true)).unwrap();
+    assert!(panel.changed() && panel.startup);
+    assert_eq!(panel.hit(704., 249.), Some(Row(StartSnow)));
+    assert_eq!(panel.registration, Registration::Other(old.into()));
+    panel
+        .toggle_startup(|_, _| panic!("undo should not ask again"))
+        .unwrap();
+    assert!(!panel.changed() && !panel.enabled(Row(StartSnow)));
+    panel.toggle_startup(|_, _| Ok(true)).unwrap();
+    panel.discard();
+    assert!(!panel.changed() && !panel.startup);
+    panel.registration = Registration::Unavailable;
+    panel
+        .toggle_startup(|_, _| panic!("invalid registration"))
+        .unwrap();
+    assert!(!panel.startup);
+}
+
+#[test]
+fn about_options_require_explicit_parent_switches() {
+    let mut panel = Panel::default();
+    panel.select(About);
+    let path = Path::new(".");
+    for (parent, child) in [
+        (Startup, Row(StartSnow)),
+        (Row(CheckUpdates), Row(InstallUpdates)),
+    ] {
+        assert!(!panel.enabled(child));
+        panel.activate(parent, path, no_launch).unwrap();
+        assert!(panel.enabled(child));
+        panel.activate(child, path, no_launch).unwrap();
+        panel.activate(parent, path, no_launch).unwrap();
+        assert!(!panel.enabled(child));
+    }
+    assert!(!panel.prefs.on(InstallUpdates));
+    assert!(!panel.updates.tick(panel.saved));
+    panel.discard();
+    assert!(!panel.changed());
 }
 
 #[test]
 fn snowfall_is_the_first_setting_after_the_profile_tabs() {
     let mut panel = Panel {
-        focus: Some(Desktop),
+        focus: Some(About),
         ..Default::default()
     };
     panel.key(VK_TAB, false, false);
@@ -180,7 +305,7 @@ fn snowfall_is_the_first_setting_after_the_profile_tabs() {
     assert_eq!(panel.hit(550., 141.), Some(Row(Snow)));
     assert_eq!(panel.hit(700., 141.), None);
     panel.key(VK_TAB, true, false);
-    assert_eq!(panel.focus, Some(Desktop));
+    assert_eq!(panel.focus, Some(About));
 }
 
 #[test]
@@ -266,17 +391,130 @@ fn clearing_all_characters_and_reenabling_the_group_restores_them() {
 }
 
 #[test]
+fn russian_windows_variants_use_russian_and_all_others_use_english() {
+    for langid in [0x0019, 0x0419, 0x0819] {
+        assert!(is_russian_ui(langid));
+    }
+    for langid in [0, 0x0409, 0x0809, 0x0407, 0x0422, 0x043f, 0x0411] {
+        assert!(!is_russian_ui(langid));
+    }
+}
+
+#[test]
+fn language_button_updates_previews_and_escape_restores_saved_language() {
+    let ru = windows_ru();
+    let original = Settings::decode("Privacy=0", ru);
+    let mut panel = Panel {
+        prefs: original,
+        saved: original,
+        ..Default::default()
+    };
+    let path = Path::new(".");
+    panel.activate(Language, path, no_launch).unwrap();
+    assert_ne!(panel.prefs.ru, ru);
+    assert!(panel.changed());
+    assert_eq!(draft(&panel.prefs.encode(), ru).unwrap(), panel.prefs);
+    assert_eq!(panel.key(VK_ESCAPE, false, false), None);
+    assert_eq!(panel.prefs, original);
+    assert_eq!(draft(&panel.prefs.encode(), ru).unwrap(), original);
+}
+
+#[test]
+fn saving_during_close_applies_the_new_close_action_immediately() -> io::Result<()> {
+    use std::fs;
+    let folder = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("target")
+        .join(format!("save-on-close-{}", std::process::id()));
+    fs::create_dir(&folder)?;
+    let path = folder.join("WinterMagicDesktop.ini");
+    let mut panel = Panel::default();
+    panel.select(About);
+    panel.activate(Row(CloseToTray), &path, no_launch)?;
+    assert_eq!(
+        panel.request_close(placement::DISMISS, &path, |_| IDCANCEL)?,
+        CloseAction::Stay
+    );
+    assert!(panel.changed() && !path.exists());
+    assert_eq!(
+        panel.request_close(placement::DISMISS, &path, |question| {
+            assert!(question.contains("свернуть"));
+            IDYES
+        })?,
+        CloseAction::Hide
+    );
+    assert!(!panel.changed());
+    assert!(Settings::load(&path, false)?.on(CloseToTray));
+    assert_eq!(
+        panel.request_close(placement::DISMISS, &path, |_| panic!("clean panel"))?,
+        CloseAction::Hide
+    );
+    panel.activate(Language, &path, no_launch)?;
+    assert_eq!(
+        panel.request_close(tray::EXIT_PANEL, &path, |_| IDCANCEL)?,
+        CloseAction::Stay
+    );
+    assert!(panel.changed());
+    assert_eq!(
+        panel.request_close(tray::EXIT_PANEL, &path, |_| IDYES)?,
+        CloseAction::Exit
+    );
+    assert!(!Settings::load(&path, true)?.ru);
+    panel.activate(Row(CloseToTray), &path, no_launch)?;
+    assert_eq!(
+        panel.request_close(placement::DISMISS, &path, |_| IDYES)?,
+        CloseAction::Exit
+    );
+    assert!(!Settings::load(&path, true)?.on(CloseToTray));
+    fs::remove_file(path)?;
+    fs::remove_dir(folder)
+}
+
+#[test]
+fn discarding_or_failing_to_save_during_close_never_commits_the_draft() {
+    let mut panel = Panel::default();
+    let unavailable = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("Cargo.toml")
+        .join("WinterMagicDesktop.ini");
+    panel.prefs.set(CloseToTray, 1);
+    panel.prefs.set(Snow, 24);
+    assert!(
+        panel
+            .request_close(placement::DISMISS, &unavailable, |_| IDYES)
+            .is_err()
+    );
+    assert!(panel.changed());
+    assert_eq!(panel.prefs.get(Snow), 24);
+    assert_eq!(panel.saved, Settings::default());
+    assert_eq!(
+        panel
+            .request_close(placement::DISMISS, &unavailable, |_| IDNO)
+            .unwrap(),
+        CloseAction::Exit
+    );
+    assert!(!panel.changed());
+    panel.startup = true;
+    assert!(panel.changed());
+    assert_eq!(
+        panel
+            .request_close(tray::EXIT_PANEL, &unavailable, |_| IDNO)
+            .unwrap(),
+        CloseAction::Exit
+    );
+    assert!(!panel.startup);
+}
+
+#[test]
 fn previews_accept_only_a_complete_panel_draft() {
     let mut prefs = Settings::default();
     for private in [0, 1] {
         prefs.set(Privacy, private);
         let text = prefs.encode();
-        assert_eq!(draft(&text).unwrap(), prefs);
-        assert!(draft(text.trim_end()).is_err());
-        assert!(draft(&format!("{text}Privacy=0\n")).is_err());
+        assert_eq!(draft(&text, prefs.ru).unwrap(), prefs);
+        assert!(draft(text.trim_end(), prefs.ru).is_err());
+        assert!(draft(&format!("{text}Privacy=0\n"), prefs.ru).is_err());
     }
-    assert!(draft("").is_err());
-    assert!(draft("Privacy=0\n").is_err());
+    assert!(draft("", true).is_err());
+    assert!(draft("Privacy=0\n", true).is_err());
 }
 
 #[test]
@@ -300,7 +538,7 @@ fn a_running_preview_rejects_duplicate_clicks_and_keys() {
     assert_eq!(panel.key(VK_RETURN, false, false), None);
     assert!(!panel.activate(TryMode, path, no_launch).unwrap());
     panel.navigate(false);
-    assert_eq!(panel.focus, Some(Cancel));
+    assert_eq!(panel.focus, Some(Minimize));
     panel.navigate(true);
     assert_eq!(panel.focus, Some(Reset));
     assert!(panel.preview_finished(false, Status::finished(false, Some(0))));
@@ -368,8 +606,8 @@ fn physical_clicks_stay_aligned_after_monitor_changes() {
         (676, 487),
     ] {
         let zoom = placement::scale(size);
-        for desktop in [false, true] {
-            panel.desktop = desktop;
+        for tab in [Saver, Desktop, About] {
+            panel.select(tab);
             for control in panel.controls() {
                 let [l, t, r, b] = panel.bounds(control);
                 let px = ((l + r) * 0.5 * zoom).round() as isize;
@@ -387,14 +625,15 @@ fn physical_clicks_stay_aligned_after_monitor_changes() {
 #[test]
 fn panel_hit_regions_and_keyboard_navigation() {
     let mut panel = Panel::default();
-    for desktop in [true, false] {
-        panel.desktop = desktop;
+    for tab in [Desktop, Saver, About] {
+        panel.select(tab);
         for id in panel.controls() {
             let [l, t, r, b] = panel.bounds(id);
             assert!(l >= 244. && r <= WIDTH && t > 0. && b <= HEIGHT);
             assert_eq!(panel.hit((l + r) / 2., (t + b) / 2.), Some(id));
         }
     }
+    panel.select(Saver);
     panel.focus = Some(Row(Snow));
     panel.adjust(VK_END);
     assert_eq!(panel.prefs.get(Snow), 100);
@@ -420,8 +659,8 @@ fn only_the_focused_action_can_be_triggered_from_the_keyboard() {
     assert_eq!(panel.key(VK_SPACE, false, true), None);
     assert_eq!(panel.key(VK_RETURN, false, false), Some(Save));
     assert_eq!(panel.key(VK_TAB, true, false), None);
-    assert_eq!(panel.key(VK_SPACE, false, false), Some(Cancel));
-    assert_eq!(panel.key(VK_ESCAPE, false, false), Some(Cancel));
+    assert_eq!(panel.key(VK_SPACE, false, false), Some(Minimize));
+    assert_eq!(panel.key(VK_ESCAPE, false, false), Some(Minimize));
 }
 
 #[test]
@@ -454,8 +693,8 @@ fn interrupted_click_never_activates_a_different_button() {
     panel.begin_press(Save, 650.);
     panel.cancel_press();
     assert_eq!(panel.end_press(Some(Save)), None);
-    panel.begin_press(Cancel, 550.);
-    assert_eq!(panel.end_press(Some(Cancel)), Some(Cancel));
+    panel.begin_press(Minimize, 550.);
+    assert_eq!(panel.end_press(Some(Minimize)), Some(Minimize));
 }
 
 #[test]
@@ -475,7 +714,7 @@ fn disabled_and_other_profile_controls_cannot_change_values() {
 }
 
 #[test]
-fn cancel_keeps_the_saved_profiles_and_save_replaces_both() {
+fn minimizing_keeps_the_saved_profiles_and_save_replaces_both() {
     let folder = Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("target")
         .join(format!("panel-save-{}", std::process::id()));
@@ -494,18 +733,18 @@ fn cancel_keeps_the_saved_profiles_and_save_replaces_both() {
     panel
         .activate(TryMode, &path, |desktop, prefs| {
             assert!(!desktop);
-            assert_eq!(draft(&prefs.encode()).unwrap(), expected);
-            assert_eq!(Settings::load(&path, false)?, original);
+            assert_eq!(draft(&prefs.encode(), prefs.ru).unwrap(), expected);
+            assert_eq!(Settings::load(&path, original.ru)?, original);
             Ok(())
         })
         .unwrap();
     panel.preview_finished(false, Status::Idle);
-    assert!(panel.activate(Cancel, &path, no_launch).unwrap());
+    assert!(panel.activate(Minimize, &path, no_launch).unwrap());
     assert_eq!(std::fs::read_to_string(&path).unwrap(), original.encode());
     assert!(!panel.activate(Save, &path, no_launch).unwrap());
     assert!(panel.saved_once);
     assert_eq!(panel.saved, panel.prefs);
-    assert_eq!(Settings::load(&path, false).unwrap(), panel.prefs);
+    assert_eq!(Settings::load(&path, original.ru).unwrap(), panel.prefs);
     std::fs::remove_file(path).unwrap();
     std::fs::remove_dir(folder).unwrap();
 }

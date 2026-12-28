@@ -37,7 +37,7 @@ impl Hint {
         let prefs = stage.prefs;
         let interactive = prefs.on(Interactive);
         let (w, h) = if interactive {
-            (362., 96.)
+            (384., 114.)
         } else {
             (356., 42.)
         };
@@ -59,16 +59,16 @@ impl Hint {
                 c.rounded([0., 0., w, h], 12., ink(0x07192f));
                 let text = ink(0xe4eff9);
                 if interactive {
-                    for (left, key, ru, en) in [(16.,"Esc","Выход","Exit"),(118.,"M","Звук","Sound"),(218.,"F1","Контраст","Contrast")] {
+                    for (left, key, ru, en) in [(16.,"Esc","Выход","Exit"),(128.,"M","Звук","Sound")] {
                         let rect = [left, 12., left+34., 36.];
                         c.rounded(rect, 5., tint(0xbcddf8, 0.16));
                         c.text(&fonts,Style::Button,key,rect,ink(0xffdfa0));
                         c.text(&fonts,Style::Hint,if prefs.ru { ru } else { en },[left+41.,12.,left+121.,36.],text);
                     }
                     let gestures = if prefs.ru {
-                        "Перетащите снеговика или нажмите на подарок.\nСнежок: зажмите левую кнопку и отпустите на ходу."
+                        "Используйте мышь для взаимодействия с объектами.\nПеретащите снеговика или нажмите на подарок.\nСнежок: зажмите левую кнопку и отпустите на ходу."
                     } else {
-                        "Drag the snowman or click a gift to open it.\nHold, flick and release to throw a snowball."
+                        "Use the mouse to interact with objects.\nDrag the snowman or click a gift to open it.\nHold, flick and release to throw a snowball."
                     };
                     c.text(&fonts,Style::Hint,gestures,[16.,40.,w-12.,h-8.],text);
                 } else {

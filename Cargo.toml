@@ -1,6 +1,6 @@
 [package]
 name = "winter-magic-desktop"
-version = "1.0.0"
+version = "1.1.0"
 description = "Snowfall on your Windows desktop and an interactive winter screen saver."
 license-file = "LICENSE.txt"
 edition = "2024"
@@ -13,6 +13,7 @@ path = "src/main.rs"
 [target.'cfg(windows)'.dependencies]
 windows-numerics = "0.3"
 windows = { version = "0.62", features = [
+    "Data_Json",
     "Win32_Foundation",
     "Win32_Globalization",
     "Win32_Graphics_Direct2D_Common",
@@ -24,10 +25,15 @@ windows = { version = "0.62", features = [
     "Win32_Graphics_Dxgi_Common",
     "Win32_Graphics_Gdi",
     "Win32_Media_Audio",
+    "Win32_Networking_WinHttp",
+    "Win32_Security_Cryptography",
+    "Win32_Storage_FileSystem",
     "Win32_System_Com",
     "Win32_System_Com_StructuredStorage",
     "Win32_System_LibraryLoader",
     "Win32_System_Registry",
+    "Win32_System_WindowsProgramming",
+    "Win32_System_WinRT",
     "Win32_System_StationsAndDesktops",
     "Win32_System_SystemInformation",
     "Win32_System_Threading",

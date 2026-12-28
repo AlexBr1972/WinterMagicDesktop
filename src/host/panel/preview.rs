@@ -1,5 +1,4 @@
-//! Wait on this panel's children and the UI queue together. Closing the panel
-//! drops its handles; an explicitly started desktop overlay can keep running.
+//! Wait on this panel's children and the UI queue together.
 use super::*;
 use std::{
     os::windows::io::AsRawHandle,
@@ -45,6 +44,42 @@ fn preview_command(exe: &Path, desktop: bool, prefs: Settings) -> Command {
 }
 
 impl Previews {
+    pub(super) fn shutdown(&mut self) -> Result<()> {
+        // The overlay can also have been started independently via --desktop.
+        if let Some(hwnd) = overlay_window() {
+            // SAFETY: Private stop request, no pointers across processes.
+            unsafe {
+                let _ = PostMessageW(Some(hwnd), STOP_OVERLAY, WPARAM(0), LPARAM(0));
+            }
+        }
+        for (desktop, child) in &mut self.0 {
+            let title = if *desktop { OVERLAY_TITLE } else { SAVER_TITLE };
+            let mut sent = false;
+            let start = Instant::now();
+            while child.try_wait()?.is_none() {
+                if start.elapsed().as_secs() >= 5 {
+                    return Err(Error::new(E_FAIL, "Child did not close"));
+                }
+                if !sent {
+                    // SAFETY: A child may still be creating its window. Only send
+                    // WM_CLOSE to the matching process, never another saver.
+                    unsafe {
+                        let mut pid = 0;
+                        if let Ok(hwnd) = FindWindowW(CLASS, title) {
+                            GetWindowThreadProcessId(hwnd, Some(&mut pid));
+                            if pid == child.id() {
+                                sent = PostMessageW(Some(hwnd), WM_CLOSE, WPARAM(0), LPARAM(0))
+                                    .is_ok();
+                            }
+                        }
+                    }
+                }
+                std::thread::sleep(std::time::Duration::from_millis(20));
+            }
+        }
+        Ok(())
+    }
+
     pub(super) fn idle(&mut self, exe: &Path) -> io::Result<()> {
         if self.0.iter().any(|(desktop, _)| !desktop) {
             return Err(io::ErrorKind::AlreadyExists.into());
@@ -130,7 +165,10 @@ fn preview_command_round_trips_both_modes_without_spawning() {
         let mut vars = command.get_envs();
         let (key, value) = vars.next().unwrap();
         assert_eq!(key, PREVIEW_CONFIG);
-        assert_eq!(draft(value.unwrap().to_str().unwrap()).unwrap(), prefs);
+        assert_eq!(
+            draft(value.unwrap().to_str().unwrap(), prefs.ru).unwrap(),
+            prefs
+        );
         assert!(vars.next().is_none());
     }
 }

@@ -8,6 +8,7 @@ pub enum Launch {
     IdleSaver,
     Preview { parent: NonZeroUsize },
     Desktop,
+    Startup,
     TrySaver,
     TryDesktop,
     Check,
@@ -22,6 +23,7 @@ pub fn parse(args: &[&str]) -> Result<Launch, &'static str> {
     let (option, value) = match args {
         [] => return Ok(Launch::Settings { owner: None }),
         ["--desktop"] => return Ok(Launch::Desktop),
+        ["--startup"] => return Ok(Launch::Startup),
         ["--try-saver"] => return Ok(Launch::TrySaver),
         ["--idle-saver"] => return Ok(Launch::IdleSaver),
         ["--try-desktop"] => return Ok(Launch::TryDesktop),

@@ -16,8 +16,8 @@ impl Panel {
     fn preview_hint(&self) -> Option<(&'static str, Color)> {
         if self.stoppable() {
             return Some((self.tr(
-                "Изменения видны сразу. «Отмена» вернёт сохранённые значения.\nНастройки и выход — через снежинку рядом с часами.",
-                "Changes appear immediately. Cancel restores saved settings.\nUse the snowflake in the notification area for settings or exit.",
+                "Изменения видны сразу. Esc вернёт сохранённые значения.\nДля полного выхода выберите «Выход» в меню снежинки.",
+                "Changes appear immediately. Esc restores saved settings.\nTo quit, right-click the snowflake and choose Exit.",
             ), MUTED));
         }
         let message = match self.preview_status() {
@@ -92,64 +92,182 @@ impl Panel {
                 [276., 20., 618., 66.],
                 INK,
             );
-            for ctrl in [Language, Saver, Desktop].into_iter().chain(ACTIONS) {
+            for ctrl in [Language, Saver, Desktop, About]
+                .into_iter()
+                .chain(self.actions())
+            {
                 self.button(c, fonts, ctrl);
             }
             for &key in self.rows() {
                 self.row(c, fonts, key);
             }
-            if !self.desktop {
-                self.button(c,fonts,Less);
-                self.button(c,fonts,More);
-                let time=format!("{} {}",self.prefs.get(IdleMinutes),IdleMinutes.label(self.prefs.ru));
-                c.text(fonts,Button,&time,[542.,378.,629.,410.],INK);
-            }
-            let hint = if self.desktop && self.prefs.on(Wind) {
-                self.tr(
-                    "Смахните снег курсором или встряхните окно.\nОстановка: Ctrl + Alt + Shift + W.",
-                    "Brush snow away with the pointer or shake a window.\nStop the overlay with Ctrl + Alt + Shift + W.",
-                )
-            } else if self.desktop {
-                self.tr(
-                    "Клики проходят к окнам. Звук выключен.\nОстановить оформление: Ctrl + Alt + Shift + W.",
-                    "Clicks pass through to your apps. Audio is off.\nStop the overlay with Ctrl + Alt + Shift + W.",
-                )
-            } else if self.prefs.on(IdleSaver) {
-                self.tr("После сохранения таймер работает через значок в трее.\nЗаставка не блокирует Windows. Блокировка: Win + L.",
-                        "Once saved, the timer runs from the notification area.\nThe screen saver does not lock Windows. Press Win + L to lock.")
-            } else if !self.prefs.on(Interactive) {
-                self.tr(
-                    "Для выхода пошевелите мышью или нажмите любую клавишу.\nЗаставка не блокирует Windows. Блокировка: Win + L.",
-                    "Move the mouse or press any key to exit.\nThe screen saver does not lock Windows. Press Win + L to lock.",
-                )
-            } else if self.prefs.on(Privacy) {
-                self.tr(
-                    "Заставка скрывает рабочий стол, но не блокирует Windows.\nБлокировка компьютера: Win + L. Выход из заставки: Esc.",
-                    "Hiding the desktop does not lock Windows.\nPress Win + L to lock your PC or Esc to exit the screen saver.",
-                )
+            if self.about {
+                self.about_page(c, fonts);
             } else {
-                self.tr(
-                    "Выход: Esc или кнопка ×. Звук: клавиша M.\nЗаставка не блокирует Windows. Блокировка: Win + L.",
-                    "Press Esc or click × to exit. Press M to toggle sound.\nThe screen saver does not lock Windows. Press Win + L to lock.",
-                )
-            };
-            let (hint, color) = self.preview_hint().unwrap_or((hint, MUTED));
-            if self.enabled(WindowsSaver) {
-                let message=if self.system==idle::SystemSaver::On {
-                    self.tr("Включена заставка Windows.\nНаш таймер приостановлен.","Windows screen saver is enabled.\nOur timer is paused.")
-                } else {
-                    self.tr("Нет данных о заставке Windows.\nНаш таймер приостановлен.","Windows screen saver status unknown.\nOur timer is paused.")
-                };
-                c.text(fonts,Hint,message,[276.,416.,550.,462.],WARNING);
-                self.button(c,fonts,WindowsSaver);
-            } else {c.text(fonts, Hint, hint, [276., 416., 735., 462.], color);}
-            if self.desktop { self.picker(c,fonts); }
+                self.profile_footer(c, fonts);
+            }
             if let Some(focus) = self.focus.filter(|&c| self.enabled(c)) {
                 let [l, t, r, b] = self.bounds(focus);
-                c.rounded([l - 3., t - 3., r + 3., b + 3.], 9., [0.05, 0.31, 0.55, 0.1]);
+                c.rounded(
+                    [l - 3., t - 3., r + 3., b + 3.],
+                    9.,
+                    [0.05, 0.31, 0.55, 0.1],
+                );
             }
             Ok(())
         })
+    }
+
+    fn about_page(&self, c: &Canvas<'_>, fonts: &Fonts) {
+        use update::State;
+        c.text(
+            fonts,
+            Subtitle,
+            concat!("Winter Magic Desktop  ", env!("CARGO_PKG_VERSION")),
+            [276., 132., 578., 158.],
+            INK,
+        );
+        c.text(
+            fonts,
+            Hint,
+            "© 2026 AlexBr1972  ·  Windows x64",
+            [276., 157., 578., 181.],
+            MUTED,
+        );
+        self.button(c, fonts, Github);
+        for y in [191., 306.] {
+            c.rectangle([276., y, 728., y + 1.], TRACK);
+        }
+        self.toggle(
+            c,
+            fonts,
+            Startup,
+            self.tr("Запускать с Windows в трее", "Start in the tray at sign-in"),
+            self.startup,
+        );
+        let info = if matches!(self.registration, Registration::Other(_)) && self.startup {
+            self.tr(
+                "Нажмите «Сохранить», чтобы при входе в Windows\nзапускалась эта копия программы.",
+                "Click Save to start this copy when you sign in to Windows.",
+            )
+        } else if matches!(self.registration, Registration::Other(_)) {
+            self.tr(
+                "В автозагрузке указана другая копия программы.\nВключите «Запускать с Windows в трее», чтобы заменить её.",
+                "Windows starts another copy at sign-in.\nTurn on “Start in the tray at sign-in” to switch to this copy.",
+            )
+        } else if self.registration == Registration::Unavailable {
+            self.tr(
+                "Автозагрузка недоступна. Проверьте путь и другие копии программы.",
+                "Startup unavailable. Check the path and other copies of this app.",
+            )
+        } else if self.hover == Some(Startup) || self.focus == Some(Startup) {
+            self.tr(
+                "После переноса запустите EXE из новой папки.\nЕсли прежнего файла нет, подтвердите смену пути.",
+                "After moving the app, open the EXE in the new folder.\nIf the old file is gone, confirm the new startup path.",
+            )
+        } else if self.hover == Some(Row(CloseToTray)) || self.focus == Some(Row(CloseToTray)) {
+            self.tr(
+                "Нажмите «Сохранить», чтобы изменить действие ×.\n«Выход» в меню снежинки всегда завершает программу.",
+                "Click Save to change what × does.\nExit in the snowflake menu always quits the app.",
+            )
+        } else if self.prefs.on(InstallUpdates) {
+            self.tr(
+                "Проверяем SHA-256 по данным GitHub. Старый EXE останется в .bak.",
+                "SHA-256 is checked against GitHub. The previous EXE is kept as a .bak file.",
+            )
+        } else {
+            self.tr(
+                "При входе в Windows таймер использует сохранённые настройки.",
+                "The idle timer uses your saved settings at sign-in.",
+            )
+        };
+        c.text(
+            fonts,
+            Hint,
+            info,
+            [276., 385., 730., 428.],
+            if self.registration == Registration::Unavailable {
+                WARNING
+            } else {
+                MUTED
+            },
+        );
+        let state = &self.updates.state;
+        let color = if matches!(state, State::Failed | State::Unverified(_)) {
+            WARNING
+        } else {
+            TEAL
+        };
+        c.text(
+            fonts,
+            Hint,
+            &state.message(self.prefs.ru),
+            [276., 428., 732., 468.],
+            color,
+        );
+    }
+
+    fn profile_footer(&self, c: &Canvas<'_>, fonts: &Fonts) {
+        if !self.desktop {
+            self.button(c, fonts, Less);
+            self.button(c, fonts, More);
+            let time = format!(
+                "{} {}",
+                self.prefs.get(IdleMinutes),
+                IdleMinutes.label(self.prefs.ru)
+            );
+            c.text(fonts, Button, &time, [542., 378., 629., 410.], INK);
+        }
+        let hint = if self.desktop && self.prefs.on(Wind) {
+            self.tr(
+                    "Смахните снег курсором или встряхните окно.\nОстановка: Ctrl + Alt + Shift + W.",
+                    "Brush snow away with the pointer or shake a window.\nStop the overlay with Ctrl + Alt + Shift + W.",
+                )
+        } else if self.desktop {
+            self.tr(
+                    "Клики проходят к окнам. Звук выключен.\nОстановить оформление: Ctrl + Alt + Shift + W.",
+                    "Clicks pass through to your apps. Audio is off.\nStop the overlay with Ctrl + Alt + Shift + W.",
+                )
+        } else if self.prefs.on(IdleSaver) {
+            self.tr("После сохранения таймер работает через значок в трее.\nЗаставка не блокирует Windows. Блокировка: Win + L.",
+                        "Once saved, the timer runs from the notification area.\nThe screen saver does not lock Windows. Press Win + L to lock.")
+        } else if !self.prefs.on(Interactive) {
+            self.tr(
+                    "Для выхода пошевелите мышью или нажмите любую клавишу.\nЗаставка не блокирует Windows. Блокировка: Win + L.",
+                    "Move the mouse or press any key to exit.\nThe screen saver does not lock Windows. Press Win + L to lock.",
+                )
+        } else if self.prefs.on(Privacy) {
+            self.tr(
+                    "Заставка скрывает рабочий стол, но не блокирует Windows.\nБлокировка компьютера: Win + L. Выход из заставки: Esc.",
+                    "Hiding the desktop does not lock Windows.\nPress Win + L to lock your PC or Esc to exit the screen saver.",
+                )
+        } else {
+            self.tr(
+                    "Выход: Esc или кнопка ×. Звук: клавиша M.\nЗаставка не блокирует Windows. Блокировка: Win + L.",
+                    "Press Esc or click × to exit. Press M to toggle sound.\nThe screen saver does not lock Windows. Press Win + L to lock.",
+                )
+        };
+        let (hint, color) = self.preview_hint().unwrap_or((hint, MUTED));
+        if self.enabled(WindowsSaver) {
+            let message = if self.system == idle::SystemSaver::On {
+                self.tr(
+                    "Включена заставка Windows.\nНаш таймер приостановлен.",
+                    "Windows screen saver is enabled.\nOur timer is paused.",
+                )
+            } else {
+                self.tr(
+                    "Нет данных о заставке Windows.\nНаш таймер приостановлен.",
+                    "Windows screen saver status unknown.\nOur timer is paused.",
+                )
+            };
+            c.text(fonts, Hint, message, [276., 416., 550., 462.], WARNING);
+            self.button(c, fonts, WindowsSaver);
+        } else {
+            c.text(fonts, Hint, hint, [276., 416., 735., 462.], color);
+        }
+        if self.desktop {
+            self.picker(c, fonts);
+        }
     }
 
     fn button(&self, c: &Canvas<'_>, fonts: &Fonts, id: Control) {
@@ -161,6 +279,12 @@ impl Panel {
             Language => self.tr("English", "Русский"),
             Saver => self.tr("Заставка", "Screen saver"),
             Desktop => self.tr("Рабочий стол", "Desktop"),
+            About => self.tr("О приложении", "About"),
+            Github if self.updates.state.has_release() => {
+                self.tr("Релизы GitHub", "GitHub releases")
+            }
+            Github => self.tr("Проект на GitHub", "View on GitHub"),
+            CheckNow => self.tr("Проверить", "Check now"),
             Less => "−",
             More => "+",
             WindowsSaver => self.tr("Заставка Windows…", "Windows screen saver…"),
@@ -169,22 +293,22 @@ impl Panel {
             TryMode if !self.enabled(id) => self.tr("Запущено", "Running"),
             TryMode if self.desktop => self.tr("Включить", "Start overlay"),
             TryMode => self.tr("Предпросмотр", "Preview"),
-            Cancel => self.dismiss_label(),
-            Save if self.saved_once && self.saved == self.prefs => self.tr("Сохранено", "Saved"),
+            Minimize => self.tr("Свернуть в трей", "Minimize to tray"),
+            Save if self.saved_once && !self.changed() => self.tr("Сохранено", "Saved"),
             Save => self.tr("Сохранить", "Save"),
-            Row(_) | Picker | Member(_) => return,
+            Row(_) | Picker | Member(_) | Startup => return,
         };
         let color = match id {
             Less | More if !self.enabled(id) => MUTED,
-            TryMode if !self.enabled(id) => {
+            TryMode | CheckNow if !self.enabled(id) => {
                 c.rounded(rect, 7., TINT);
                 MUTED
             }
-            Saver | Desktop => {
+            Saver | Desktop | About => {
                 if hot {
                     c.rounded([l, t, r, b - 3.], 6., TINT);
                 }
-                if (id == Desktop) == self.desktop {
+                if id == self.tab() {
                     c.rounded([l, 115., r, 118.], 1.5, TEAL);
                     TEAL
                 } else {
@@ -195,7 +319,15 @@ impl Panel {
                 c.rounded(
                     rect,
                     7.,
-                    if pressed {
+                    if self.changed() {
+                        if pressed {
+                            [0.55, 0.06, 0.09, 1.]
+                        } else if hot {
+                            [0.84, 0.14, 0.18, 1.]
+                        } else {
+                            [0.76, 0.10, 0.14, 1.]
+                        }
+                    } else if pressed {
                         INK
                     } else if hot {
                         [0.02, 0.42, 0.48, 1.]
@@ -206,7 +338,7 @@ impl Panel {
                 WHITE
             }
             _ => {
-                if hot || !matches!(id, Reset | Cancel) {
+                if hot || !matches!(id, Reset | Minimize) {
                     c.rounded(
                         rect,
                         7.,
@@ -286,6 +418,9 @@ impl Panel {
 
     fn row(&self, c: &Canvas<'_>, fonts: &Fonts, k: Key) {
         let id = Row(k);
+        if !k.slider() {
+            return self.toggle(c, fonts, id, k.label(self.prefs.ru), self.prefs.on(k));
+        }
         let [l, t, r, b] = self.bounds(id);
         let cy = (t + b) / 2.;
         let active = self.enabled(id);
@@ -296,42 +431,60 @@ impl Panel {
             fonts,
             Body,
             k.label(self.prefs.ru),
-            [l, t, if k.slider() { 465. } else { 671. }, b],
+            [l, t, 465., b],
             if active { INK } else { MUTED },
         );
-        if k.slider() {
-            if !active {
-                c.text(
-                    fonts,
-                    Value,
-                    self.tr("Рабочий стол скрыт", "Desktop hidden"),
-                    [470., t, r, b],
-                    MUTED,
-                );
-                return;
-            }
-            let n = self.prefs.get(k);
-            let x = self.thumb_x(k);
-            c.rounded([TRACK_LEFT, cy - 2., TRACK_RIGHT, cy + 2.], 2., TRACK);
-            if n != 0 {
-                c.rounded([TRACK_LEFT, cy - 2., x, cy + 2.], 2., TEAL);
-            }
-            let radius = if self.is_pressed(id) {
-                10.
-            } else {
-                THUMB_RADIUS
-            };
-            c.circle(x, cy, radius, TEAL);
-            c.circle(x, cy, 3., WHITE);
-            c.text(fonts, Value, &format!("{n}%"), [677., t, r, b], INK);
-        } else {
-            let on = self.prefs.on(k);
-            c.rounded(
-                [r - 40., cy - 11., r, cy + 11.],
-                11.,
-                if on { TEAL } else { MUTED },
+        if !active {
+            c.text(
+                fonts,
+                Value,
+                self.tr("Рабочий стол скрыт", "Desktop hidden"),
+                [470., t, r, b],
+                MUTED,
             );
-            c.circle(r - if on { 11. } else { 29. }, cy, 8., WHITE);
+            return;
         }
+        let n = self.prefs.get(k);
+        let x = self.thumb_x(k);
+        c.rounded([TRACK_LEFT, cy - 2., TRACK_RIGHT, cy + 2.], 2., TRACK);
+        if n != 0 {
+            c.rounded([TRACK_LEFT, cy - 2., x, cy + 2.], 2., TEAL);
+        }
+        let radius = if self.is_pressed(id) {
+            10.
+        } else {
+            THUMB_RADIUS
+        };
+        c.circle(x, cy, radius, TEAL);
+        c.circle(x, cy, 3., WHITE);
+        c.text(fonts, Value, &format!("{n}%"), [677., t, r, b], INK);
+    }
+
+    fn toggle(&self, c: &Canvas<'_>, fonts: &Fonts, id: Control, label: &str, on: bool) {
+        let [l, t, r, b] = self.bounds(id);
+        let active = self.enabled(id);
+        let cy = (t + b) / 2.;
+        if self.hover == Some(id) && active {
+            c.rounded([l - 9., t, r + 9., b], 6., [0.92, 0.953, 0.963, 1.]);
+        }
+        c.text(
+            fonts,
+            Body,
+            label,
+            [l, t, 671., b],
+            if active { INK } else { MUTED },
+        );
+        c.rounded(
+            [r - 40., cy - 11., r, cy + 11.],
+            11.,
+            if !active {
+                TRACK
+            } else if on {
+                TEAL
+            } else {
+                MUTED
+            },
+        );
+        c.circle(r - if on { 11. } else { 29. }, cy, 8., WHITE);
     }
 }

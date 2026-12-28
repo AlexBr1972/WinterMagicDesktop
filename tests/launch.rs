@@ -7,6 +7,8 @@ fn default_is_settings_and_desktop_is_explicit() {
     assert_eq!(parse(&[]), Ok(settings));
     assert_eq!(parse(&["/C"]), Ok(settings));
     assert_eq!(parse(&["--desktop"]), Ok(Launch::Desktop));
+    assert_eq!(parse(&["--startup"]), Ok(Launch::Startup));
+    assert!(parse(&["--startup", "--desktop"]).is_err());
     assert_eq!(parse(&["/s"]), Ok(Launch::ScreenSaver));
     assert_eq!(parse(&["-S"]), Ok(Launch::ScreenSaver));
 }

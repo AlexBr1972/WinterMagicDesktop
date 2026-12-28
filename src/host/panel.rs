@@ -1,19 +1,22 @@
 //! Native settings window. A preview receives a copy of the draft, never a
-//! temporary file. Closing the panel without saving discards the draft.
+//! temporary file. Closing with pending edits asks before discarding them.
 mod paint;
 mod placement;
 mod preview;
+mod startup;
 #[cfg(test)]
 mod tests;
+mod update;
 use super::*;
 use crate::graphics::Fonts;
 use preview::{Event, Previews, Status};
+use startup::Registration;
 use std::{env, io, path::Path};
 #[cfg(test)]
 pub(super) use tests::{check_artwork, check_stop};
 use windows::Win32::Globalization::GetUserDefaultUILanguage;
 use windows::core::HSTRING;
-use winter_magic_desktop::settings::{CAST, DESKTOP, Key, MAX_IDLE_MINUTES, SAVER};
+use winter_magic_desktop::settings::{APP, CAST, DESKTOP, Key, MAX_IDLE_MINUTES, SAVER};
 
 const PREVIEW_CONFIG: &str = "WINTERMAGIC_PREVIEW";
 const WIDTH: f32 = 760.;
@@ -23,8 +26,18 @@ const TRACK_RIGHT: f32 = 668.;
 const TRACK_STEP: f32 = (TRACK_RIGHT - TRACK_LEFT) / 100.;
 const THUMB_RADIUS: f32 = 8.;
 
-fn draft(text: &str) -> Result<Settings> {
-    let prefs = Settings::decode(text, false);
+fn is_russian_ui(language: u16) -> bool {
+    // LANGID: low ten bits identify the language, the rest the sublanguage.
+    language & 0x3ff == 0x19
+}
+
+fn windows_ru() -> bool {
+    // SAFETY: Query the display language of this Windows user, not the keyboard layout.
+    is_russian_ui(unsafe { GetUserDefaultUILanguage() })
+}
+
+fn draft(text: &str, ru: bool) -> Result<Settings> {
+    let prefs = Settings::decode(text, ru);
     // The panel always sends a complete, canonical snapshot. Never fall back
     // to a different profile when the private preview argument is misused.
     if prefs.encode() != text {
@@ -34,6 +47,7 @@ fn draft(text: &str) -> Result<Settings> {
 }
 
 pub(super) fn dispatch(command: Launch) -> Result<()> {
+    let ru = windows_ru();
     if matches!(command, Launch::TrySaver | Launch::TryDesktop) {
         let text = env::var(PREVIEW_CONFIG).map_err(|_| Error::from(E_INVALIDARG))?;
         let mode = if command == Launch::TrySaver {
@@ -41,12 +55,10 @@ pub(super) fn dispatch(command: Launch) -> Result<()> {
         } else {
             Mode::Desktop
         };
-        return session(mode, draft(&text)?);
+        return session(mode, draft(&text, ru)?);
     }
     let exe = env::current_exe()?;
     let path = exe.with_file_name("WinterMagicDesktop.ini");
-    // SAFETY: No parameters; reads the current UI language only.
-    let ru = unsafe { GetUserDefaultUILanguage() } & 0x3ff == 0x19;
     let prefs = match Settings::load(&path, ru) {
         Ok(prefs) => prefs,
         Err(error) if matches!(command, Launch::Settings { .. }) => {
@@ -74,6 +86,7 @@ pub(super) fn dispatch(command: Launch) -> Result<()> {
             // Automatic launches must not show a dialog or expose the desktop
             // through the saver when the saved preferences cannot be read.
             let mut prefs = Settings::default();
+            prefs.ru = ru;
             prefs.set(Privacy, 1);
             prefs
         }
@@ -84,18 +97,19 @@ pub(super) fn dispatch(command: Launch) -> Result<()> {
             prefs,
             &path,
             &exe,
-            false,
+            command,
         ),
+        Launch::Startup => show(None, prefs, &path, &exe, Launch::Startup),
         Launch::ScreenSaver => session(Mode::Saver, prefs),
         Launch::IdleSaver if idle::can_start(prefs) => start_session(Mode::Saver, prefs, true),
         Launch::IdleSaver => Ok(()),
         Launch::Desktop
-            if prefs.on(IdleSaver)
+            if (prefs.on(IdleSaver) || prefs.on(CheckUpdates))
                 && tray::panel_window().is_none()
                 && overlay_window().is_none() =>
         {
             // Keep a single scheduler, even when launched directly into desktop mode.
-            show(None, prefs, &path, &exe, true)
+            show(None, prefs, &path, &exe, Launch::Desktop)
         }
         Launch::Desktop => session(Mode::Desktop, prefs),
         Launch::Preview { parent } => session(Mode::Preview(parent_window(parent)?), prefs),
@@ -108,6 +122,10 @@ enum Control {
     Language,
     Saver,
     Desktop,
+    About,
+    Github,
+    Startup,
+    CheckNow,
     Row(Key),
     Picker,
     Member(Key),
@@ -116,12 +134,19 @@ enum Control {
     WindowsSaver,
     Reset,
     TryMode,
-    Cancel,
+    Minimize,
     Save,
 }
 use Control::*;
 
-const ACTIONS: [Control; 4] = [Reset, TryMode, Cancel, Save];
+const ACTIONS: [Control; 4] = [Reset, TryMode, Minimize, Save];
+
+#[derive(Debug, PartialEq, Eq)]
+enum CloseAction {
+    Stay,
+    Hide,
+    Exit,
+}
 
 #[derive(Clone, Copy)]
 struct Press {
@@ -134,10 +159,13 @@ struct Press {
 struct Panel {
     prefs: Settings,
     desktop: bool,
+    about: bool,
+    startup: bool,
+    registration: Registration,
+    updates: update::Updates,
     expanded: bool,
     system: idle::SystemSaver,
     overlay: Option<HWND>,
-    owned: bool,
     saved: Settings,
     saved_once: bool,
     previews: [Status; 2],
@@ -151,7 +179,13 @@ impl Panel {
         if self.prefs.ru { ru } else { en }
     }
     fn rows(&self) -> &'static [Key] {
-        if self.desktop { &DESKTOP } else { &SAVER }
+        if self.about {
+            &APP
+        } else if self.desktop {
+            &DESKTOP
+        } else {
+            &SAVER
+        }
     }
     fn preview_status(&self) -> Status {
         self.previews[usize::from(self.desktop)]
@@ -162,6 +196,18 @@ impl Panel {
     }
     fn enabled(&self, c: Control) -> bool {
         match c {
+            Startup => self.about && self.registration != Registration::Unavailable,
+            Github => self.about,
+            CheckNow => {
+                self.about
+                    && !matches!(
+                        self.updates.state,
+                        update::State::Checking | update::State::Ready(_)
+                    )
+            }
+            Row(StartSnow) => self.about && self.startup,
+            Row(InstallUpdates) => self.about && self.prefs.on(CheckUpdates),
+            Less | More | WindowsSaver | Picker | Member(_) | TryMode if self.about => false,
             Less => !self.desktop && self.prefs.get(IdleMinutes) > 1,
             More => !self.desktop && self.prefs.get(IdleMinutes) < MAX_IDLE_MINUTES,
             WindowsSaver => {
@@ -179,21 +225,121 @@ impl Panel {
     fn stoppable(&self) -> bool {
         self.desktop && self.overlay.is_some()
     }
-    fn hide_on_close(&self) -> bool {
-        !self.owned && self.saved.on(IdleSaver)
+    fn changed(&self) -> bool {
+        self.saved != self.prefs || self.startup_changed()
     }
-    fn dismiss_label(&self) -> &'static str {
-        if self.saved != self.prefs {
-            self.tr("Отмена", "Cancel")
-        } else if self.hide_on_close() || self.overlay.is_some() {
-            self.tr("Свернуть в трей", "Minimize to tray")
+    fn startup_changed(&self) -> bool {
+        self.startup != (self.registration == Registration::Here)
+    }
+    fn toggle_startup(
+        &mut self,
+        confirm: impl FnOnce(&Path, bool) -> io::Result<bool>,
+    ) -> io::Result<()> {
+        if !self.enabled(Startup) {
+            return Ok(());
+        }
+        if !self.startup
+            && let Registration::Other(old) = &self.registration
+            && !confirm(old, self.prefs.ru)?
+        {
+            return Ok(());
+        }
+        self.startup = !self.startup;
+        Ok(())
+    }
+    fn minimize_on_close(&self, message: u32) -> bool {
+        message == placement::DISMISS && self.saved.on(CloseToTray)
+    }
+    fn discard(&mut self) {
+        self.prefs = self.saved;
+        self.startup = self.registration == Registration::Here;
+        self.focus = None;
+    }
+    fn save(&mut self, path: &Path) -> io::Result<()> {
+        if self.startup_changed() {
+            startup::save(&self.registration, self.startup, || self.prefs.save(path))?;
+            self.registration = if self.startup {
+                Registration::Here
+            } else {
+                Registration::Off
+            };
         } else {
-            self.tr("Закрыть", "Close")
+            self.prefs.save(path)?;
+        }
+        if [CheckUpdates, InstallUpdates]
+            .iter()
+            .any(|&k| self.saved.get(k) != self.prefs.get(k))
+        {
+            self.updates.reset();
+        }
+        self.saved = self.prefs;
+        self.saved_once = true;
+        Ok(())
+    }
+    fn save_error(&self, error: &io::Error) -> &'static str {
+        if self.startup_changed() && error.kind() == io::ErrorKind::WouldBlock {
+            self.tr(
+                "Запись автозагрузки изменилась. Перезапустите программу и проверьте путь ещё раз.",
+                "The startup entry changed. Restart the app and check the path again.",
+            )
+        } else if self.startup_changed() {
+            self.tr(
+                "Не удалось сохранить настройки и автозагрузку. Проверьте права доступа.",
+                "Could not save settings and startup preferences. Check permissions.",
+            )
+        } else {
+            self.tr(
+                "Не удалось сохранить настройки. Проверьте права на запись в папку программы.",
+                "Could not save settings. Check write access to the application folder.",
+            )
+        }
+    }
+    fn request_close(
+        &mut self,
+        message: u32,
+        path: &Path,
+        ask: impl FnOnce(&str) -> MESSAGEBOX_RESULT,
+    ) -> io::Result<CloseAction> {
+        if self.changed() {
+            let question = if message == placement::DISMISS
+                && self.prefs.on(CloseToTray) != self.saved.on(CloseToTray)
+            {
+                if self.prefs.on(CloseToTray) {
+                    self.tr("Сохранить изменения и свернуть программу в трей?\nЕсли выбрать «Нет», программа закроется без сохранения.", "Save changes and minimize to the tray?\nChoose No to quit without saving.")
+                } else {
+                    self.tr("Сохранить изменения и выйти из программы?\nЕсли выбрать «Нет», программа свернётся в трей без сохранения.", "Save changes and quit?\nChoose No to discard changes and minimize to the tray.")
+                }
+            } else {
+                self.tr(
+                    "Сохранить изменения настроек?",
+                    "Save changes to your settings?",
+                )
+            };
+            match ask(question) {
+                IDYES => self.save(path)?,
+                IDNO => self.discard(),
+                _ => return Ok(CloseAction::Stay),
+            }
+        }
+        // A save can change the meaning of this very click on the title bar.
+        Ok(if self.minimize_on_close(message) {
+            CloseAction::Hide
+        } else {
+            CloseAction::Exit
+        })
+    }
+    fn tab(&self) -> Control {
+        if self.about {
+            About
+        } else if self.desktop {
+            Desktop
+        } else {
+            Saver
         }
     }
     fn controls(&self) -> impl Iterator<Item = Control> + '_ {
         let popup = self.expanded && self.desktop;
-        [Language, Saver, Desktop]
+        [Language, Saver, Desktop, About, Github, Startup]
             .into_iter()
             .chain(self.rows().iter().copied().flat_map(|k| {
                 [Some(Row(k)), (k == Characters).then_some(Picker)]
@@ -201,16 +347,30 @@ impl Panel {
                     .flatten()
             }))
             .chain([Less, More, WindowsSaver])
-            .chain(ACTIONS)
+            .chain(self.actions())
             .chain(CAST.into_iter().map(Member))
             .filter(move |c| popup == matches!(c, Member(_)) || *c == Picker)
             .filter(|c| self.enabled(*c))
     }
+    fn actions(&self) -> [Control; 4] {
+        if self.about {
+            [Reset, CheckNow, Minimize, Save]
+        } else {
+            ACTIONS
+        }
+    }
     fn bounds(&self, c: Control) -> [f32; 4] {
         match c {
             Language => [626., 28., 728., 60.],
-            Saver => [276., 81., 490., 119.],
-            Desktop => [495., 81., 728., 119.],
+            Saver => [276., 81., 420., 119.],
+            Desktop => [425., 81., 570., 119.],
+            About => [575., 81., 728., 119.],
+            Github => [581., 140., 728., 176.],
+            Startup => [276., 197., 728., 231.],
+            Row(StartSnow) => [276., 232., 728., 266.],
+            Row(CloseToTray) => [276., 267., 728., 301.],
+            Row(CheckUpdates) => [276., 313., 728., 347.],
+            Row(InstallUpdates) => [276., 348., 728., 382.],
             Less => [508., 378., 542., 410.],
             More => [629., 378., 663., 410.],
             WindowsSaver => [555., 420., 728., 459.],
@@ -232,8 +392,8 @@ impl Panel {
                 [x, y, x + 218., y + 38.]
             }
             Reset => [276., 487., 355., 527.],
-            TryMode => [362., 487., 482., 527.],
-            Cancel => [489., 487., 618., 527.],
+            TryMode | CheckNow => [362., 487., 482., 527.],
+            Minimize => [489., 487., 618., 527.],
             Save => [625., 487., 728., 527.],
         }
     }
@@ -304,8 +464,11 @@ impl Panel {
     }
     fn navigate(&mut self, back: bool) {
         // Keep the launch button as a tab stop anchor while it is disabled.
-        if self.focus == Some(TryMode) && !self.enabled(TryMode) {
-            self.focus = Some(if back { Reset } else { Cancel });
+        if self
+            .focus
+            .is_some_and(|id| matches!(id, TryMode | CheckNow) && !self.enabled(id))
+        {
+            self.focus = Some(if back { Reset } else { Minimize });
             return;
         }
         let list: Vec<_> = self.controls().collect();
@@ -335,10 +498,19 @@ impl Panel {
                     _ => n + 5,
                 },
             );
-        } else if matches!(self.focus, Some(Desktop | Saver)) {
-            self.desktop = key == VK_RIGHT || key == VK_END;
-            self.focus = Some(if self.desktop { Desktop } else { Saver });
+        } else if let Some(tab @ (Desktop | Saver | About)) = self.focus {
+            let next = match (tab, key) {
+                (_, VK_HOME) | (Saver | Desktop, VK_LEFT) => Saver,
+                (_, VK_END) | (Desktop | About, VK_RIGHT) => About,
+                _ => Desktop,
+            };
+            self.select(next);
+            self.focus = Some(next);
         }
+    }
+    fn select(&mut self, tab: Control) {
+        self.about = tab == About;
+        self.desktop = tab == Desktop;
     }
     fn close_picker(&mut self) {
         self.expanded = false;
@@ -374,7 +546,8 @@ impl Panel {
             }
         }
         match key {
-            VK_ESCAPE if !repeat => return Some(Cancel),
+            VK_ESCAPE if !repeat && self.changed() => self.discard(),
+            VK_ESCAPE if !repeat => return Some(Minimize),
             VK_TAB => self.navigate(shift),
             VK_UP => self.navigate(true),
             VK_DOWN => self.navigate(false),
@@ -425,7 +598,37 @@ impl Panel {
                 self.prefs
                     .set(Characters, i32::from(!self.prefs.on(Characters)));
             }
-            Saver | Desktop => self.desktop = c == Desktop,
+            Saver | Desktop | About => self.select(c),
+            Github => {
+                let url = if self.updates.state.has_release() {
+                    w!("https://github.com/AlexBr1972/WinterMagicDesktop/releases/latest")
+                } else {
+                    w!("https://github.com/AlexBr1972/WinterMagicDesktop")
+                };
+                // SAFETY: Open a static URL with the user's default browser.
+                let result = unsafe {
+                    windows::Win32::UI::Shell::ShellExecuteW(
+                        None,
+                        w!("open"),
+                        url,
+                        None,
+                        None,
+                        SW_SHOWNORMAL,
+                    )
+                };
+                if result.0 as usize <= 32 {
+                    return Err(io::Error::other("GitHub"));
+                }
+            }
+            Startup => self.toggle_startup(startup::confirm_replacement)?,
+            CheckNow => self.updates.start(self.saved),
+            Row(CheckUpdates) => {
+                self.prefs
+                    .set(CheckUpdates, i32::from(!self.prefs.on(CheckUpdates)));
+                if !self.prefs.on(CheckUpdates) {
+                    self.prefs.set(InstallUpdates, 0);
+                }
+            }
             Language => self.prefs.ru = !self.prefs.ru,
             Row(k) if !k.slider() => self.prefs.set(k, (!self.prefs.on(k)) as i32),
             Row(_) => {}
@@ -433,7 +636,9 @@ impl Panel {
                 for &k in self.rows() {
                     self.prefs.set(k, Settings::default().get(k).into());
                 }
-                if self.desktop {
+                if self.about {
+                    self.startup = false;
+                } else if self.desktop {
                     for k in CAST {
                         self.prefs.set(k, 1);
                     }
@@ -442,12 +647,8 @@ impl Panel {
                         .set(IdleMinutes, Settings::default().get(IdleMinutes).into());
                 }
             }
-            Cancel => return Ok(true),
-            Save => {
-                self.prefs.save(path)?;
-                self.saved = self.prefs;
-                self.saved_once = true;
-            }
+            Minimize => return Ok(true),
+            Save => self.save(path)?,
             TryMode if self.stoppable() => {
                 if let Some(hwnd) = self.overlay.take()
                     && Some(hwnd) == overlay_window()
@@ -509,25 +710,44 @@ impl Drop for LiveDraft {
     }
 }
 
+fn show_error(hwnd: HWND, reason: &str, error: &io::Error) {
+    let text = HSTRING::from(format!("{reason}\n{error}"));
+    // SAFETY: Valid panel owner and live UTF-16 message.
+    unsafe {
+        MessageBoxW(
+            Some(hwnd),
+            &text,
+            w!("Winter Magic Desktop"),
+            MB_OK | MB_ICONERROR,
+        );
+    }
+}
+
 fn show(
     owner: Option<HWND>,
     prefs: Settings,
     path: &Path,
     exe: &Path,
-    start_desktop: bool,
+    launch: Launch,
 ) -> Result<()> {
     if let Some(hwnd) = tray::panel_window() {
-        tray::restore(hwnd);
+        if launch != Launch::Startup {
+            tray::restore(hwnd);
+        }
         return Ok(());
     }
     let class = WindowClass::register(Some(placement::procedure))?;
     let mut graphics = Graphics::new()?;
     let fonts = Fonts::new()?;
     let overlay = overlay_window();
+    let registration = startup::read(exe);
+    let start_desktop = overlay.is_none()
+        && (launch == Launch::Desktop || launch == Launch::Startup && prefs.on(StartSnow));
     let mut panel = Panel {
         prefs,
         saved: prefs,
-        owned: owner.is_some(),
+        startup: registration == Registration::Here,
+        registration,
         overlay,
         system: idle::system_saver(),
         desktop: overlay.is_some() || start_desktop,
@@ -556,21 +776,36 @@ fn show(
         if SetTimer(Some(hwnd), 2, 350, None) == 0 || SetTimer(Some(hwnd), 3, 1000, None) == 0 {
             return Err(Error::from_thread());
         }
-        if !start_desktop {
+        if matches!(launch, Launch::Settings { .. }) {
             let _ = ShowWindow(hwnd, SW_SHOW);
         }
     }
+    // Ask once on a manual launch. Automatic modes and restoring the tray
+    // window never interrupt the user with a startup registration prompt.
+    if matches!(launch, Launch::Settings { owner: None })
+        && matches!(panel.registration, Registration::Other(_))
+    {
+        if let Err(error) = startup::offer_move(hwnd, exe, panel.prefs.ru) {
+            let reason = panel.tr(
+                "Не удалось обновить автозагрузку. Проверьте доступ и прежнюю папку программы.",
+                "Could not update startup. Check permissions and the previous app folder.",
+            );
+            show_error(hwnd, reason, &error);
+        }
+        panel.registration = startup::read(exe);
+        panel.startup = panel.registration == Registration::Here;
+        panel.paint(&mut surface, &fonts, scale)?;
+    }
     loop {
-        // A saved timer outlives the visible panel. The overlay provides its
-        // own tray icon whenever it is running, even when paused.
-        if live.original.on(IdleSaver) && panel.overlay.is_none() {
+        // Always keep one route back to a minimized panel, even with no timer.
+        if panel.overlay.is_none() {
             if icon.is_none() {
                 icon = Some(tray::Tray::attach(hwnd)?);
             }
         } else {
             icon = None;
         }
-        let msg = match previews.next_event()? {
+        let mut msg = match previews.next_event()? {
             Event::Finished { desktop, status } => {
                 if desktop {
                     if panel.desktop && panel.is_pressed(TryMode) {
@@ -598,19 +833,56 @@ fn show(
             panel.paint(&mut surface, &fonts, scale)?;
         }
         let mut activate = None;
-        match msg.message {
-            tray::EXIT_PANEL if msg.hwnd == hwnd => return Ok(()),
-            tray::ACTION if msg.hwnd == hwnd => {
-                if tray::handle(hwnd, msg.lParam.0 as u32, panel.prefs.ru)? {
-                    return Ok(());
-                }
+        if msg.message == tray::ACTION && msg.hwnd == hwnd {
+            if !tray::handle(hwnd, msg.lParam.0 as u32, panel.prefs.ru)? {
                 continue;
             }
-            placement::DISMISS if msg.hwnd == hwnd => activate = Some(Cancel),
+            msg.message = tray::EXIT_PANEL;
+        }
+        match msg.message {
+            tray::EXIT_PANEL | placement::DISMISS if msg.hwnd == hwnd => {
+                panel.cancel_press();
+                release_capture(hwnd);
+                let action = panel.request_close(msg.message, path, |question| {
+                    // SAFETY: Restore our own panel so the prompt and any save
+                    // error are visible even when Exit came from the tray.
+                    unsafe {
+                        let _ = ShowWindow(hwnd, SW_RESTORE);
+                        let _ = SetForegroundWindow(hwnd);
+                        MessageBoxW(
+                            Some(hwnd),
+                            &HSTRING::from(question),
+                            w!("Winter Magic Desktop"),
+                            MB_YESNOCANCEL | MB_ICONQUESTION,
+                        )
+                    }
+                });
+                live.original = panel.saved;
+                match action {
+                    Ok(CloseAction::Exit) => break,
+                    Ok(CloseAction::Hide) => activate = Some(Minimize),
+                    Ok(CloseAction::Stay) => (),
+                    Err(error) => show_error(hwnd, panel.save_error(&error), &error),
+                }
+            }
+            tray::SHOW_ABOUT if msg.hwnd == hwnd => {
+                panel.cancel_press();
+                release_capture(hwnd);
+                panel.expanded = false;
+                panel.focus = Some(About);
+                panel.hover = None;
+                panel.select(About);
+            }
             WM_TIMER if msg.hwnd == hwnd && msg.wParam.0 == 3 => {
                 let system = idle::system_saver();
                 let mut refresh = panel.system != system && !panel.desktop;
                 panel.system = system;
+                if panel.updates.tick(panel.saved) {
+                    refresh = true;
+                    if panel.updates.state.has_release() {
+                        tray::announce(hwnd, &panel.updates.state.message(panel.saved.ru));
+                    }
+                }
                 let busy = panel.previews[0] == Status::Running || panel.pressed.is_some();
                 if timer.tick(live.original, system, busy) {
                     panel.previews[0] = if previews.idle(exe).is_ok() {
@@ -721,10 +993,9 @@ fn show(
                 // the draft, even if the user changes it during initialisation.
                 previews.start(exe, desktop, if desktop { live.original } else { prefs })
             }) {
-                Ok(true) if panel.hide_on_close() => {
+                Ok(true) => {
                     panel.cancel_press();
                     release_capture(hwnd);
-                    panel.prefs = live.original;
                     panel.expanded = false;
                     panel.hover = None;
                     panel.focus = None;
@@ -734,18 +1005,21 @@ fn show(
                         let _ = ShowWindow(hwnd, SW_HIDE);
                     }
                 }
-                Ok(true) => return Ok(()),
                 Ok(false) => {
                     if c == Save {
                         live.original = panel.prefs;
                     }
                 }
                 Err(error) => {
-                    let reason = if c == Save {
+                    let reason = if c == Github {
+                        panel.tr("Не удалось открыть GitHub.", "Could not open GitHub.")
+                    } else if c == Startup {
                         panel.tr(
-                            "Не удалось сохранить настройки. Проверьте права на запись в папку программы.",
-                            "Could not save settings. Check write access to the application folder.",
+                            "Не удалось определить путь программы.",
+                            "Could not determine the application path.",
                         )
+                    } else if c == Save {
+                        panel.save_error(&error)
                     } else if c == WindowsSaver {
                         panel.tr(
                             "Не удалось открыть настройки заставки Windows.",
@@ -759,22 +1033,32 @@ fn show(
                     } else {
                         panel.tr("Не удалось запустить режим.", "Could not start this mode.")
                     };
-                    let text = HSTRING::from(format!("{reason}\n{error}"));
-                    // SAFETY: Valid panel owner and live UTF-16 message.
-                    unsafe {
-                        MessageBoxW(
-                            Some(hwnd),
-                            &text,
-                            w!("Winter Magic Desktop"),
-                            MB_OK | MB_ICONERROR,
-                        );
-                    }
+                    show_error(hwnd, reason, &error);
                 }
             }
         }
         live.sync(&panel)?;
         panel.paint(&mut surface, &fonts, scale)?;
     }
+    drop(live);
+    previews.shutdown()?;
+    if let Err(error) = panel.updates.install(exe, panel.saved) {
+        let reason = panel.tr(
+            "Не удалось установить обновление. Проверьте папку программы и резервную копию .bak.",
+            "Update failed. Check the application folder and the .bak backup.",
+        );
+        let message = HSTRING::from(format!("{reason}\n{error}"));
+        // SAFETY: Panel window and error message are still alive.
+        unsafe {
+            MessageBoxW(
+                Some(hwnd),
+                &message,
+                w!("Winter Magic Desktop"),
+                MB_OK | MB_ICONERROR,
+            );
+        }
+    }
+    Ok(())
 }
 
 fn release_capture(hwnd: HWND) {
